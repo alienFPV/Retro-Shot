@@ -1,6 +1,11 @@
 package pl.shotfinder.app.ui
 
 import android.view.HapticFeedbackConstants
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.*
@@ -98,24 +103,121 @@ private fun Dial(name: String, value: String, position: Int, enabled: Boolean = 
 }
 
 @Composable
-fun RetroTop(
-    flash: Int, flashEnabled: Boolean, timer: Int, grid: Int, auto: Boolean, shots: Int,
-    onFlash: () -> Unit, onTimer: () -> Unit, onGrid: () -> Unit, onAuto: () -> Unit,
-) {
-    Column(Modifier.fillMaxWidth().chrome().padding(horizontal = 12.dp, vertical = 6.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Engraved("RetroShot", 18)
-            Engraved("7.1", 9, Red)
-            // frame counter window, like on a 36-exposure roll
-            Box(Modifier.clip(RoundedCornerShape(5.dp)).background(Ink).padding(2.dp).clip(RoundedCornerShape(4.dp))
-                .background(Cream).padding(horizontal = 10.dp)) { Engraved("%02d".format(shots % 37), 16) }
+fun RetroTop(shots: Int, menu: Boolean, onMenu: () -> Unit) {
+    val drum = remember { Animatable(0f) }
+    LaunchedEffect(shots) { drum.snapTo(-18f); drum.animateTo(0f, tween(450)) }
+    Row(Modifier.fillMaxWidth().chrome().drawBehind {
+        // strap lugs on both sides
+        for (x in listOf(0f, size.width)) {
+            drawCircle(Ink, 11.dp.toPx(), Offset(x, center.y))
+            drawCircle(Color(0xFFCFCCC4), 6.dp.toPx(), Offset(x, center.y))
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+    }.padding(horizontal = 18.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically) {
+        Engraved("RetroShot", 18)
+        Box(Modifier.border(1.dp, Ink, RoundedCornerShape(3.dp)).padding(horizontal = 7.dp)) { Engraved("7.2", 9, Red) }
+        Box(Modifier.clip(RoundedCornerShape(5.dp)).background(Cream).border(2.dp, Ink, RoundedCornerShape(5.dp))
+            .padding(horizontal = 10.dp)) {
+            Box(Modifier.offset(y = drum.value.dp)) { Engraved("%02d".format(shots % 37), 16) }
+        }
+        RetroKey("Menu", menu, true, onMenu)
+    }
+}
+
+/** Metal scale with a red needle; tap or drag to set. */
+@Composable
+fun RetroScale(label: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
+    val change by rememberUpdatedState(onChange)
+    fun at(x: Float, width: Int) =
+        change(range.start + (x / width).coerceIn(0f, 1f) * (range.endInclusive - range.start))
+    Column(Modifier.fillMaxWidth()) {
+        Engraved(label, 10, Cream)
+        Canvas(Modifier.fillMaxWidth().height(34.dp)
+            .pointerInput(range) { detectTapGestures { at(it.x, size.width) } }
+            .pointerInput(range) { detectHorizontalDragGestures { event, _ -> at(event.position.x, size.width) } }) {
+            drawRect(Brush.verticalGradient(steel))
+            for (i in 0..40) {
+                val x = size.width * i / 40f
+                drawLine(Ink, Offset(x, 0f), Offset(x, size.height * if (i % 10 == 0) 0.6f else 0.3f), 2f)
+            }
+            val x = size.width * ((value - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f)
+            drawLine(Red, Offset(x, 0f), Offset(x, size.height), 4.dp.toPx())
+        }
+    }
+}
+
+/** Zoom positions engraved on a lens ring, and the loaded film cassette. */
+@Composable
+fun RetroLensRow(zooms: List<Pair<String, Boolean>>, onZoom: (Int) -> Unit, film: String, color: Color, onFilm: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.clip(RoundedCornerShape(22.dp)).chrome().padding(4.dp)) {
+            zooms.forEachIndexed { i, (text, on) ->
+                Box(Modifier.size(44.dp).clip(CircleShape).background(if (on) Ink else Color.Transparent)
+                    .tap { onZoom(i) }, contentAlignment = Alignment.Center) { Engraved(text, 12, if (on) Cream else Ink) }
+            }
+        }
+        Row(Modifier.tap(true, onFilm), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(10.dp, 30.dp).background(Brush.horizontalGradient(steel)))
+            Column(Modifier.width(110.dp).clip(RoundedCornerShape(6.dp)).background(color).padding(6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Engraved(film.uppercase(), 12, Ink)
+                Engraved("ISO 400 · 36", 8, Ink)
+            }
+        }
+    }
+}
+
+/** Settings drawer: dials, scales and the function keys. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun RetroDrawer(
+    flash: Int, flashEnabled: Boolean, timer: Int, grid: Int, auto: Boolean,
+    onFlash: () -> Unit, onTimer: () -> Unit, onGrid: () -> Unit, onAuto: () -> Unit,
+    onClose: () -> Unit, modifier: Modifier, scales: @Composable () -> Unit, keys: @Composable () -> Unit,
+) {
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)).leather()
+        .pointerInput(Unit) { detectTapGestures { } }.navigationBarsPadding().padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).chrome().padding(8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween) {
             Dial("FLASH", when (flash) { 0 -> "A"; 1 -> "ON"; else -> "OFF" }, flash, flashEnabled, onFlash)
-            Dial("TIMER", if (timer == 0) "0" else "$timer", when (timer) { 0 -> 0; 3 -> 1; else -> 2 }, true, onTimer)
+            Dial("TIMER", "$timer", when (timer) { 0 -> 0; 3 -> 1; else -> 2 }, true, onTimer)
             Dial("GRID", listOf("—", "1/3", "φ")[grid], grid, true, onGrid)
             Dial("EXP", if (auto) "A" else "M", if (auto) 0 else 1, true, onAuto)
         }
+        scales()
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { keys() }
+        RetroKey("Close", false, true, onClose)
+    }
+}
+
+/** The new print slides up and slowly develops. */
+@Composable
+fun DevelopingPrint(image: ImageBitmap, modifier: Modifier, onDone: () -> Unit) {
+    val time = remember(image) { Animatable(0f) }
+    LaunchedEffect(image) { time.animateTo(1f, tween(3200)); onDone() }
+    Box(modifier.offset(y = (300 * (1f - (time.value * 4f).coerceAtMost(1f))).dp).rotate(3f).shadow(12.dp)
+        .background(Cream).tap(true, onDone).padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 38.dp)) {
+        Box(Modifier.size(200.dp, 240.dp).background(Ink)) {
+            Image(image, "New print", Modifier.fillMaxSize().alpha(time.value),
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        }
+    }
+}
+
+/** Film winding ratchet, generated in code. */
+fun playWind() {
+    runCatching {
+        val rate = 22050
+        val random = Random(1)
+        val data = ShortArray(rate / 2) { i -> if (i % 1100 < 90) random.nextInt(-9000, 9000).toShort() else 0 }
+        val track = android.media.AudioTrack(android.media.AudioManager.STREAM_MUSIC, rate,
+            android.media.AudioFormat.CHANNEL_OUT_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT,
+            data.size * 2, android.media.AudioTrack.MODE_STATIC)
+        track.write(data, 0, data.size)
+        track.play()
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ track.release() }, 900)
     }
 }
 
@@ -130,7 +232,16 @@ fun Modifier.viewfinder() = this
             drawLine(Ink, Offset(x - 5f, y - 5f), Offset(x + 5f, y + 5f), 2f)
         }
     }
-    .padding(10.dp)
+    .padding(7.dp)
+    .drawWithContent {
+        drawContent()
+        drawRect(Brush.linearGradient(0f to Color.White.copy(alpha = 0.13f), 0.35f to Color.Transparent))
+        val m = 22.dp.toPx(); val l = 18.dp.toPx(); val c = Cream.copy(alpha = 0.7f)
+        for ((x, dx) in listOf(m to l, size.width - m to -l)) for ((y, dy) in listOf(m to l, size.height - m to -l)) {
+            drawLine(c, Offset(x, y), Offset(x + dx, y), 3f)
+            drawLine(c, Offset(x, y), Offset(x, y + dy), 3f)
+        }
+    }
 
 /** Small raised key for the secondary functions. */
 @Composable
@@ -153,6 +264,8 @@ fun RetroShutterRow(
     val pressed by touch.collectIsPressedAsState()
     val travel by animateFloatAsState(if (pressed || busy) 0.86f else 1f, label = "shutter")
     val view = LocalView.current
+    val wind = remember { Animatable(0f) }
+    LaunchedEffect(busy) { if (!busy) { wind.animateTo(55f, tween(220)); wind.animateTo(0f, tween(350)) } }
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
         // last photo as a print tucked into a holder
         Box(Modifier.size(58.dp).rotate(-4f).shadow(4.dp).background(Cream).padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 11.dp)
@@ -168,6 +281,12 @@ fun RetroShutterRow(
                 drawCircle(Color(0xFF55524C), size.minDimension * 0.29f)
                 drawCircle(Brush.radialGradient(listOf(Color(0xFFE4574C), Red, Color(0xFF6E120D)), center - Offset(12f, 12f),
                     size.minDimension * 0.34f), size.minDimension * 0.26f * travel)
+            }
+        }
+        Canvas(Modifier.size(34.dp, 70.dp)) {
+            rotate(wind.value, Offset(center.x, size.height * 0.8f)) {
+                drawLine(Color(0xFFB9B6AE), Offset(center.x, size.height * 0.8f), Offset(center.x, size.height * 0.15f), 9.dp.toPx(), StrokeCap.Round)
+                drawCircle(Ink, 7.dp.toPx(), Offset(center.x, size.height * 0.15f))
             }
         }
         Box(Modifier.size(58.dp).clip(CircleShape).tap(true, onSwitch), contentAlignment = Alignment.Center) {

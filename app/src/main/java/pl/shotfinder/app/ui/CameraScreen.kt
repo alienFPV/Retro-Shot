@@ -130,6 +130,7 @@ fun CameraApp(activity: ComponentActivity) {
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun CameraScreen(activity: ComponentActivity) {
     fun newCamera(selector: CameraSelector) = LifecycleCameraController(activity).apply {
@@ -240,6 +241,10 @@ private fun CameraScreen(activity: ComponentActivity) {
         }
     }
 
+    var menu by remember { mutableStateOf(false) }
+    var print by remember { mutableStateOf(false) }
+    val click = remember { android.media.MediaActionSound() }
+    DisposableEffect(Unit) { onDispose { click.release() } }
     var showLooks by remember { mutableStateOf(false) }
     var booth by remember { mutableStateOf(false) }
     val beeper = remember { runCatching { android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, 70) }.getOrNull() }
@@ -278,7 +283,9 @@ private fun CameraScreen(activity: ComponentActivity) {
                     shutterFlash.snapTo(0.8f)
                     shutterFlash.animateTo(0f, tween(250))
                 }
+                if (look == Look.RETRO) click.play(android.media.MediaActionSound.SHUTTER_CLICK)
                 shots += shoot() ?: break
+                if (look == Look.RETRO) playWind()
             }
             val shot = shots.lastOrNull()
             val earlier = first
@@ -300,6 +307,7 @@ private fun CameraScreen(activity: ComponentActivity) {
                 Toast.makeText(activity, "Now take the second shot", Toast.LENGTH_SHORT).show()
             } else {
                 first = null
+                print = look == Look.RETRO
                 develop(shot, earlier)
             }
         }
@@ -441,7 +449,7 @@ private fun CameraScreen(activity: ComponentActivity) {
     val thumbnail by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, lastPhoto) {
         value = lastPhoto?.let { uri ->
             withContext(Dispatchers.IO) {
-                runCatching { activity.contentResolver.loadThumbnail(uri, Size(200, 200), null).asImageBitmap() }.getOrNull()
+                runCatching { activity.contentResolver.loadThumbnail(uri, Size(800, 800), null).asImageBitmap() }.getOrNull()
             }
         }
     }
@@ -462,6 +470,34 @@ private fun CameraScreen(activity: ComponentActivity) {
         )
     }
 
+    val keys: @Composable () -> Unit = {
+        val key: @Composable (String, Boolean, Boolean, () -> Unit) -> Unit = { label, on, enabled, action ->
+            if (retro) RetroKey(label, on, enabled, action) else Chip(label, on, enabled, action)
+        }
+        key("＋ Import", false, !busy) {
+            picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        }
+        key(frame.label, frame != Frame.NONE, true) { frame = Frame.entries[(frame.ordinal + 1) % Frame.entries.size] }
+        key(if (!twice) "Double" else if (first == null) "Double 1/2" else "Double 2/2", twice, true) {
+            twice = !twice
+            first = null
+        }
+        key("Tune", tune.leaks > 0f || tune.caption.isNotBlank(), true) { tuning = true }
+        key("Booth", booth, true) {
+            booth = !booth
+            twice = false
+            first = null
+        }
+        key("Share", false, lastPhoto != null) {
+            val send = Intent(Intent.ACTION_SEND).setType("image/jpeg").putExtra(Intent.EXTRA_STREAM, lastPhoto)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            send.clipData = android.content.ClipData.newRawUri("", lastPhoto)
+            activity.startActivity(Intent.createChooser(send, "Share photo"))
+        }
+        key(if (!showObjects) "Objects" else if (labels) "Objects: ${boxes.size}" else "No names", showObjects, !front) {
+            showObjects = !showObjects
+        }
+    }
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().then(if (retro) Modifier.leather() else Modifier.background(Color.Black)).safeDrawingPadding()) {
         val toggleExposure: () -> Unit = {
@@ -472,10 +508,7 @@ private fun CameraScreen(activity: ComponentActivity) {
                     else state.exposureCompensationIndex * state.exposureCompensationStep.toFloat()
             }
         }
-        if (retro) RetroTop(flash, !front, timer, grid, smart, shots,
-            onFlash = { flash = (flash + 1) % 3 },
-            onTimer = { timer = when (timer) { 0 -> 3; 3 -> 10; else -> 0 } },
-            onGrid = { grid = (grid + 1) % 3 }, onAuto = toggleExposure)
+        if (retro) RetroTop(shots, menu) { menu = !menu }
         else Row(
             Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween
@@ -537,7 +570,7 @@ private fun CameraScreen(activity: ComponentActivity) {
             }
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = shutterFlash.value)))
             val exposure = camera.cameraInfo?.exposureState?.takeIf { !smart && it.isExposureCompensationSupported }
-            if (exposure != null || look != Look.NONE) Column(
+            if (!retro && (exposure != null || look != Look.NONE)) Column(
                 Modifier.align(Alignment.BottomCenter).padding(start = 20.dp, end = 20.dp, bottom = 62.dp)
                     .clip(RoundedCornerShape(18.dp)).background(Color.Black.copy(alpha = 0.55f))
                     .padding(horizontal = 14.dp)
@@ -557,7 +590,7 @@ private fun CameraScreen(activity: ComponentActivity) {
                     Slider(value = strength, onValueChange = { strength = it }, modifier = Modifier.weight(1f).height(36.dp))
                 }
             }
-            Row(
+            if (!retro) Row(
                 Modifier.align(Alignment.BottomCenter).padding(12.dp)
                     .clip(CircleShape).background(Color.Black.copy(alpha = 0.55f))
             ) {
@@ -581,40 +614,23 @@ private fun CameraScreen(activity: ComponentActivity) {
                 }
             }
         }
-        Row(
+        fun zoomTo(preset: Float) {
+            if (framing.phase == Phase.SCANNING) return
+            if (preset < 1f && widest() == null) report = cameraReport(activity) else { setZoom(preset); framing.rescan() }
+        }
+        if (!retro) Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            val key: @Composable (String, Boolean, Boolean, () -> Unit) -> Unit = { label, on, enabled, action ->
-                if (retro) RetroKey(label, on, enabled, action) else Chip(label, on, enabled, action)
-            }
-            key("＋ Import", false, !busy) {
-                picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-            }
-            key(frame.label, frame != Frame.NONE, true) { frame = Frame.entries[(frame.ordinal + 1) % Frame.entries.size] }
-            key(if (!twice) "Double" else if (first == null) "Double 1/2" else "Double 2/2", twice, true) {
-                twice = !twice
-                first = null
-            }
-            key("Tune", tune.leaks > 0f || tune.caption.isNotBlank(), true) { tuning = true }
-            key("Booth", booth, true) {
-                booth = !booth
-                twice = false
-                first = null
-            }
-            key("Share", false, lastPhoto != null) {
-                val send = Intent(Intent.ACTION_SEND).setType("image/jpeg").putExtra(Intent.EXTRA_STREAM, lastPhoto)
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                send.clipData = android.content.ClipData.newRawUri("", lastPhoto)
-                activity.startActivity(Intent.createChooser(send, "Share photo"))
-            }
-            key(if (!showObjects) "Objects" else if (labels) "Objects: ${boxes.size}" else "No names", showObjects, !front) {
-                showObjects = !showObjects
-            }
-        }
+        ) { keys() }
         if (showLooks) LookStrip(look, tune) {
             look = it
             showLooks = false
+        } else if (retro) {
+            val presets = if (front) listOf(1f, 2f) else listOf(widest() ?: 0.5f, 1f, 2f)
+            val zoom = ratio * base()
+            val active = presets.lastOrNull { zoom >= it - 0.05f } ?: presets.first()
+            RetroLensRow(presets.map { zoomLabel(if (it == active) zoom else it).removeSuffix("×") to (it == active) },
+                { zoomTo(presets[it]) }, look.label, Color(0xFFE0A526)) { showLooks = true }
         } else Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.Center) {
             Chip("Filter: ${if (look == Look.CUSTOM) tune.name else look.label}  ▾", false) { showLooks = true }
         }
@@ -644,6 +660,25 @@ private fun CameraScreen(activity: ComponentActivity) {
             ) { Text("⟲", color = Color.White, fontSize = 26.sp) }
         }
     }
+    if (retro && menu) RetroDrawer(flash, !front, timer, grid, smart,
+        onFlash = { flash = (flash + 1) % 3 },
+        onTimer = { timer = when (timer) { 0 -> 3; 3 -> 10; else -> 0 } },
+        onGrid = { grid = (grid + 1) % 3 },
+        onAuto = {
+            smart = !smart
+            if (!smart) camera.cameraInfo?.exposureState?.let {
+                manualEv = it.exposureCompensationIndex * it.exposureCompensationStep.toFloat()
+            }
+        },
+        onClose = { menu = false }, modifier = Modifier.align(Alignment.BottomCenter),
+        scales = {
+            RetroScale("FILM STRENGTH ${Math.round(strength * 100)}%", strength, 0f..1f) { strength = it }
+            if (!smart) RetroScale(String.format(Locale.US, "EXPOSURE %+.1f", manualEv), manualEv, -2f..2f) {
+                manualEv = it; setExposure(it)
+            }
+        }) { keys() }
+    val fresh = thumbnail
+    if (retro && print && !busy && fresh != null) DevelopingPrint(fresh, Modifier.align(Alignment.Center)) { print = false }
     if (gallery) Gallery(onDeleted = { if (it == lastPhoto) lastPhoto = null }, onClose = { gallery = false })
     if (tuning) TunePanel(tune,
         onLook = { tune = it; look = Look.CUSTOM },
