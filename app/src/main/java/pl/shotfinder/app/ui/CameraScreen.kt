@@ -360,6 +360,8 @@ private fun CameraScreen(activity: ComponentActivity) {
         })
     }
 
+    SideEffect { analyzer.live = showObjects }
+
     // Zoom is relative to the main camera, even when another lens is active.
     fun base() = if (onWide) wides.firstOrNull()?.base ?: 1f else 1f
     fun zoomNow() = (camera.zoomState.value?.zoomRatio ?: 1f) * base()

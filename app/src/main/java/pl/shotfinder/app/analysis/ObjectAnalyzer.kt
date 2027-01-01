@@ -57,6 +57,8 @@ class ObjectAnalyzer(
             .onFailure { Log.w("ShotFinder", "Aesthetic model unavailable", it) }.getOrNull()
     }
     private val request = AtomicReference<Float?>(null)
+    /** True only while the detected objects are shown; otherwise frames are checked much less often. */
+    @Volatile var live = false
     private var lastTrack = 0L
     private var lastLabel = 0L
     private var lastLight = 0L
@@ -72,7 +74,7 @@ class ObjectAnalyzer(
         var scan: Scan? = null
         try {
             val now = SystemClock.elapsedRealtime()
-            if (minScale == null && now - lastTrack < 100) return
+            if (minScale == null && now - lastTrack < (if (live) 100 else 500)) return
             lastTrack = now
             val rotation = image.imageInfo.rotationDegrees
             val crop = image.cropRect
@@ -83,7 +85,7 @@ class ObjectAnalyzer(
             val w = bitmap.width.toFloat()
             val h = bitmap.height.toFloat()
             val labeler = labelerLazy.value
-            val fresh = minScale != null || now - lastLabel >= 500
+            val fresh = minScale != null || (live && now - lastLabel >= 500)
             if (fresh && labeler != null) {
                 lastLabel = now
                 labeled = labeler.detect(BitmapImageBuilder(bitmap).build()).detections().map {

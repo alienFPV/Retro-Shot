@@ -25,6 +25,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -37,19 +38,21 @@ private val Cream = Color(0xFFE9E1CD)
 private val Red = Color(0xFFB3261E)
 private val steel = listOf(Color(0xFFF1EEE6), Color(0xFFB9B6AE), Color(0xFFE2DFD7), Color(0xFF8E8B84), Color(0xFFCFCCC4))
 
-/** Black leatherette: thousands of tiny light and dark grains. */
-fun Modifier.leather() = drawWithCache {
+/** Leather grain drawn once into a small tile and then only repeated. */
+private val leatherBrush by lazy {
+    val tile = android.graphics.Bitmap.createBitmap(256, 256, android.graphics.Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(tile)
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
     val random = Random(7)
-    fun grains(n: Int) = List(n) { Offset(random.nextFloat() * size.width, random.nextFloat() * size.height) }
-    val count = (size.width * size.height / 90f).toInt().coerceIn(0, 14000)
-    val light = grains(count)
-    val dark = grains(count)
-    onDrawBehind {
-        drawRect(Color(0xFF1C1A18))
-        drawPoints(dark, PointMode.Points, Color(0xFF070606), 5f, StrokeCap.Round)
-        drawPoints(light, PointMode.Points, Color(0xFF383430), 3f, StrokeCap.Round)
+    canvas.drawColor(0xFF1C1A18.toInt())
+    for (i in 0 until 1400) {
+        paint.color = (if (i % 2 == 0) 0xFF070606 else 0xFF383430).toInt()
+        canvas.drawCircle(random.nextFloat() * 256f, random.nextFloat() * 256f, if (i % 2 == 0) 2.5f else 1.5f, paint)
     }
+    ShaderBrush(ImageShader(tile.asImageBitmap(), TileMode.Repeated, TileMode.Repeated))
 }
+
+fun Modifier.leather() = drawBehind { drawRect(leatherBrush) }
 
 /** Brushed chrome plate. */
 private fun Modifier.chrome() = drawWithCache {
@@ -115,7 +118,7 @@ fun RetroTop(shots: Int, menu: Boolean, onMenu: () -> Unit) {
     }.padding(horizontal = 18.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically) {
         Engraved("RetroShot", 18)
-        Box(Modifier.border(1.dp, Ink, RoundedCornerShape(3.dp)).padding(horizontal = 7.dp)) { Engraved("7.2", 9, Red) }
+        Box(Modifier.border(1.dp, Ink, RoundedCornerShape(3.dp)).padding(horizontal = 7.dp)) { Engraved("7.3", 9, Red) }
         Box(Modifier.clip(RoundedCornerShape(5.dp)).background(Cream).border(2.dp, Ink, RoundedCornerShape(5.dp))
             .padding(horizontal = 10.dp)) {
             Box(Modifier.offset(y = drum.value.dp)) { Engraved("%02d".format(shots % 37), 16) }
@@ -176,7 +179,9 @@ fun RetroDrawer(
     onFlash: () -> Unit, onTimer: () -> Unit, onGrid: () -> Unit, onAuto: () -> Unit,
     onClose: () -> Unit, modifier: Modifier, scales: @Composable () -> Unit, keys: @Composable () -> Unit,
 ) {
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)).leather()
+    val slide = remember { Animatable(1f) }
+    LaunchedEffect(Unit) { slide.animateTo(0f, tween(160)) }
+    Column(modifier.graphicsLayer { translationY = size.height * slide.value }.fillMaxWidth().clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)).leather()
         .pointerInput(Unit) { detectTapGestures { } }.navigationBarsPadding().padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).chrome().padding(8.dp),
