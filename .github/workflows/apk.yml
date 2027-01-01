@@ -82,4 +82,4 @@ jobs:
         run: |
           v=7.0.${{ github.run_number }}
           cp app/build/outputs/apk/release/app-release.apk RetroShot.apk
-          gh release create v$v RetroShot.apk --target "$(git rev-parse HEAD)" --title "RetroShot
+          gh release create v$v RetroShot.apk --target $(git rev-parse HEAD) --title RetroShot-$v --notes APK
