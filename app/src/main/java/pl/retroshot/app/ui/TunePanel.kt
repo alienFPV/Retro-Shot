@@ -1,4 +1,4 @@
-package pl.shotfinder.app.ui
+package pl.retroshot.app.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
@@ -15,7 +15,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import pl.shotfinder.app.framing.Tune
+import pl.retroshot.app.film.Tune
 
 /** Bottom sheet; [onLook] gets changes to the custom filter, [onChange] to everything else. */
 @Composable

@@ -1,4 +1,4 @@
-package pl.shotfinder.app.camera
+package pl.retroshot.app.camera
 
 import android.content.ContentValues
 import android.content.Context

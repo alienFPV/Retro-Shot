@@ -1,4 +1,4 @@
-package pl.shotfinder.app.camera
+package pl.retroshot.app.camera
 
 import android.content.ContentValues
 import android.content.Context
@@ -14,15 +14,15 @@ import android.provider.MediaStore
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
-import pl.shotfinder.app.framing.Frame
-import pl.shotfinder.app.framing.Look
-import pl.shotfinder.app.framing.Tune
+import pl.retroshot.app.film.Frame
+import pl.retroshot.app.film.Look
+import pl.retroshot.app.film.Tune
 import android.graphics.BitmapShader
 import android.graphics.Color
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import kotlin.random.Random
-import pl.shotfinder.app.framing.Retro
+import pl.retroshot.app.film.Retro
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale

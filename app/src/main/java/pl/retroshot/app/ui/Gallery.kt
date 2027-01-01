@@ -1,4 +1,4 @@
-package pl.shotfinder.app.ui
+package pl.retroshot.app.ui
 
 import android.content.ContentUris
 import android.content.Context
@@ -36,8 +36,8 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import pl.shotfinder.app.camera.captions
-import pl.shotfinder.app.camera.recaption
+import pl.retroshot.app.camera.captions
+import pl.retroshot.app.camera.recaption
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale

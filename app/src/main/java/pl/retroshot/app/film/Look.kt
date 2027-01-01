@@ -1,4 +1,4 @@
-package pl.shotfinder.app.framing
+package pl.retroshot.app.film
 
 /** Colour looks. The same matrix drives the preview and the saved photo. */
 enum class Look(val label: String, private val m: FloatArray) {

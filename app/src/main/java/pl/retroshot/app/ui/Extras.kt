@@ -1,4 +1,4 @@
-package pl.shotfinder.app.ui
+package pl.retroshot.app.ui
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -13,7 +13,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import pl.shotfinder.app.framing.Look
+import pl.retroshot.app.film.Look
 
 private val Gold = Color(0xFFFFD21F)
 
@@ -28,7 +28,7 @@ fun Chip(text: String, on: Boolean, enabled: Boolean = true, onClick: () -> Unit
 }
 
 @Composable
-fun LookStrip(selected: Look, tune: pl.shotfinder.app.framing.Tune, onSelect: (Look) -> Unit) {
+fun LookStrip(selected: Look, tune: pl.retroshot.app.film.Tune, onSelect: (Look) -> Unit) {
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp)

@@ -1,4 +1,4 @@
-package pl.shotfinder.app.framing
+package pl.retroshot.app.film
 
 /** The user's own filter, light leaks and the Polaroid caption. Sliders run 0..1, warmth and contrast -1..1. */
 data class Tune(

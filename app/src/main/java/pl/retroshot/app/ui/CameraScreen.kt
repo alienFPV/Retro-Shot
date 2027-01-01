@@ -1,14 +1,9 @@
-package pl.shotfinder.app.ui
+package pl.retroshot.app.ui
 
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Matrix
-import android.graphics.RectF
-import android.view.Surface
 import java.util.concurrent.Executors
-import pl.shotfinder.app.analysis.DetectedBox
-import pl.shotfinder.app.analysis.ObjectAnalyzer
 import android.net.Uri
 import android.provider.Settings
 import android.util.Size
@@ -17,7 +12,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
-import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ZoomState
 import androidx.camera.view.CameraController
@@ -50,22 +44,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.view.HapticFeedbackConstants
 import androidx.compose.ui.platform.LocalView
-import pl.shotfinder.app.camera.PoseTracker
-import pl.shotfinder.app.camera.backLens
-import pl.shotfinder.app.camera.cameraReport
-import pl.shotfinder.app.camera.wideLenses
+import pl.retroshot.app.camera.cameraReport
+import pl.retroshot.app.camera.wideLenses
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.material3.AlertDialog
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import pl.shotfinder.app.framing.Area
-import pl.shotfinder.app.framing.nextExposure
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
-import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -75,21 +64,21 @@ import androidx.lifecycle.Observer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import pl.shotfinder.app.camera.savePhoto
-import pl.shotfinder.app.camera.saveStyled
-import pl.shotfinder.app.camera.saveStrip
+import pl.retroshot.app.camera.savePhoto
+import pl.retroshot.app.camera.saveStyled
+import pl.retroshot.app.camera.saveStrip
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
-import pl.shotfinder.app.framing.Look
-import pl.shotfinder.app.framing.Tune
-import pl.shotfinder.app.framing.Frame
+import pl.retroshot.app.film.Look
+import pl.retroshot.app.film.Tune
+import pl.retroshot.app.film.Frame
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
-import pl.shotfinder.app.framing.FRAME_BORDER
-import pl.shotfinder.app.framing.FRAME_COLOR
-import pl.shotfinder.app.framing.FRAME_RADIUS
+import pl.retroshot.app.film.FRAME_BORDER
+import pl.retroshot.app.film.FRAME_COLOR
+import pl.retroshot.app.film.FRAME_RADIUS
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
@@ -160,7 +149,6 @@ private fun CameraScreen(activity: ComponentActivity) {
     var stamp by remember { mutableStateOf(prefs.getBoolean("stamp", false)) }
     var strength by remember { mutableFloatStateOf(prefs.getFloat("strength", 1f)) }
     var preview by remember { mutableStateOf<PreviewView?>(null) }
-    var focusMark by remember { mutableStateOf<Pair<Float, Float>?>(null) }
     val frames = remember { intArrayOf(0) }
     var report by remember { mutableStateOf<String?>(null) }
     var onWide by remember { mutableStateOf(false) }
@@ -170,13 +158,7 @@ private fun CameraScreen(activity: ComponentActivity) {
     val shutterFlash = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val shutterScale by animateFloatAsState(if (busy) 0.82f else 1f, label = "shutter")
-    var boxes by remember { mutableStateOf(emptyList<DetectedBox>()) }
-    var labels by remember { mutableStateOf(true) }
-    var showObjects by remember { mutableStateOf(false) }
     val view = LocalView.current
-    val poses = remember { PoseTracker(activity) }
-    val framing = remember { FramingState(backLens(activity)) }
-
     DisposableEffect(camera) {
         val current = camera
         val observer = Observer<ZoomState> { ratio = it.zoomRatio }
@@ -188,25 +170,6 @@ private fun CameraScreen(activity: ComponentActivity) {
         }
     }
     LaunchedEffect(flash, camera) { camera.imageCaptureFlashMode = flash }
-
-    // from the "up = world up" frame to the portrait preview
-    fun toPreview(rotation: Int): Matrix {
-        val portrait = camera.cameraInfo?.getSensorRotationDegrees(Surface.ROTATION_0) ?: 90
-        return Matrix().apply {
-            postRotate(((portrait - rotation + 360) % 360).toFloat(), 0.5f, 0.5f)
-            if (front) postScale(-1f, 1f, 0.5f, 0.5f)
-        }
-    }
-
-    /** Focus, exposure and white balance metered at a preview point (0..1). Continuous mode returns after a few seconds. */
-    fun focusOn(point: Pair<Float, Float>) {
-        val on = preview ?: return
-        if (on.width == 0) return
-        val spot = on.meteringPointFactory.createPoint(point.first * on.width, point.second * on.height)
-        val action = FocusMeteringAction.Builder(spot).setAutoCancelDuration(8, TimeUnit.SECONDS).build()
-        runCatching { camera.cameraControl?.startFocusAndMetering(action) }
-        focusMark = point
-    }
 
     LaunchedEffect(look, frame, strength, timer, grid, stamp) {
         prefs.edit().putInt("look", look.ordinal).putInt("frame", frame.ordinal).putFloat("strength", strength)
@@ -326,42 +289,6 @@ private fun CameraScreen(activity: ComponentActivity) {
         if (index != state.exposureCompensationIndex) runCatching { camera.cameraControl?.setExposureCompensationIndex(index) }
     }
 
-    val analyzer = remember {
-        ObjectAnalyzer(activity.applicationContext, poses, onResult = { found, rotation, hasLabels ->
-            activity.runOnUiThread {
-                frames[0]++
-                val matrix = toPreview(rotation)
-                boxes = found.map { box -> box.copy(rect = RectF(box.rect).also { matrix.mapRect(it) }) }
-                labels = hasLabels
-            }
-        }, onScan = { scan ->
-            activity.runOnUiThread {
-                val matrix = scan?.let { toPreview(it.rotation) }
-                framing.onScan(scan?.composition?.shots?.map { shot ->
-                    val r = RectF(shot.area.left, shot.area.top, shot.area.right, shot.area.bottom)
-                    matrix?.mapRect(r)
-                    shot.copy(area = Area(r.left, r.top, r.right, r.bottom))
-                }, scan?.composition?.tip, scan?.pose, scan?.composition?.focus?.let { (x, y) ->
-                    val r = RectF(x, y, x, y)
-                    matrix?.mapRect(r)
-                    (r.left to r.top).also { focusOn(it) }
-                })
-            }
-        }, onLight = { light ->
-            activity.runOnUiThread {
-                val state = camera.cameraInfo?.exposureState
-                if (!smart) setExposure(manualEv)
-                else if (!busy && state != null) {
-                    val ev = state.exposureCompensationIndex * state.exposureCompensationStep.toFloat()
-                    val next = nextExposure(ev, light)
-                    if (next != ev) setExposure(next)
-                }
-            }
-        })
-    }
-
-    SideEffect { analyzer.live = showObjects }
-
     // Zoom is relative to the main camera, even when another lens is active.
     fun base() = if (onWide) wides.firstOrNull()?.base ?: 1f else 1f
     fun zoomNow() = (camera.zoomState.value?.zoomRatio ?: 1f) * base()
@@ -378,7 +305,6 @@ private fun CameraScreen(activity: ComponentActivity) {
 
     /** Changing lens always creates a new controller: CameraX cannot drop an internal lens once selected. */
     fun open(selector: CameraSelector, wide: Boolean) {
-        boxes = emptyList()
         ratio = 1f
         onWide = wide
         camera = newCamera(selector)
@@ -406,7 +332,6 @@ private fun CameraScreen(activity: ComponentActivity) {
                 delay(3500)
                 if (frames[0] != before || !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@launch
                 // No image from this lens: try the next route, and when none are left go back to 1x.
-                framing.clear()
                 wides = wides.drop(1)
                 val next = wides.firstOrNull()
                 if (next == null) {
@@ -423,29 +348,22 @@ private fun CameraScreen(activity: ComponentActivity) {
 
     fun switchSide() {
         zoomJob?.cancel()
-        framing.clear()
         front = !front
         open(if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA, false)
     }
 
-    LaunchedEffect(focusMark) {
-        if (focusMark != null) {
-            delay(1200)
-            focusMark = null
-        }
-    }
-
+    // Frames are only counted, to notice a lens that gives no image.
     val executor = remember { Executors.newSingleThreadExecutor() }
-    DisposableEffect(Unit) {
-        onDispose {
-            executor.execute { analyzer.close() }
-            executor.shutdown()
-        }
-    }
+    DisposableEffect(Unit) { onDispose { executor.shutdown() } }
     DisposableEffect(camera) {
         val current = camera
-        current.setImageAnalysisAnalyzer(executor, analyzer)
+        current.setImageAnalysisAnalyzer(executor) { frames[0]++; it.close() }
         onDispose { current.clearImageAnalysisAnalyzer() }
+    }
+    // Auto leaves exposure to the phone; manual keeps the chosen value, also after changing the lens.
+    LaunchedEffect(smart, camera) {
+        delay(600)
+        setExposure(if (smart) 0f else manualEv)
     }
 
     val thumbnail by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, lastPhoto) {
@@ -464,7 +382,7 @@ private fun CameraScreen(activity: ComponentActivity) {
             confirmButton = {
                 TextButton(onClick = {
                     (activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                        .setPrimaryClip(ClipData.newPlainText("ShotFinder", text))
+                        .setPrimaryClip(ClipData.newPlainText("RetroShot", text))
                     report = null
                 }) { Text("Copy") }
             },
@@ -496,9 +414,7 @@ private fun CameraScreen(activity: ComponentActivity) {
             send.clipData = android.content.ClipData.newRawUri("", lastPhoto)
             activity.startActivity(Intent.createChooser(send, "Share photo"))
         }
-        key(if (!showObjects) "Objects" else if (labels) "Objects: ${boxes.size}" else "No names", showObjects, !front) {
-            showObjects = !showObjects
-        }
+    }
     }
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().then(if (retro) Modifier.leather() else Modifier.background(Color.Black)).safeDrawingPadding()) {
@@ -564,12 +480,6 @@ private fun CameraScreen(activity: ComponentActivity) {
             if (grid != 0) GridOverlay(grid, Modifier.fillMaxSize())
             if (countdown > 0) Text("$countdown", color = Color.White, fontSize = 120.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.align(Alignment.Center))
-            if (showObjects) DetectionOverlay(boxes, Modifier.fillMaxSize())
-            focusMark?.let { (x, y) ->
-                Canvas(Modifier.fillMaxSize()) {
-                    drawCircle(Color.White, 30.dp.toPx(), Offset(x * size.width, y * size.height), style = Stroke(1.5.dp.toPx()))
-                }
-            }
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = shutterFlash.value)))
             val exposure = camera.cameraInfo?.exposureState?.takeIf { !smart && it.isExposureCompensationSupported }
             if (!retro && (exposure != null || look != Look.NONE)) Column(
@@ -604,12 +514,11 @@ private fun CameraScreen(activity: ComponentActivity) {
                     Text(
                         zoomLabel(if (selected) zoom else preset),
                         color = if (selected) Accent else Color.White, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clickable(enabled = framing.phase != Phase.SCANNING) {
+                        modifier = Modifier.clickable(enabled = true) {
                             if (preset < 1f && widest() == null) {
                                 report = cameraReport(activity)
                             } else {
                                 setZoom(preset)
-                                framing.rescan()
                             }
                         }.padding(horizontal = 16.dp, vertical = 10.dp)
                     )
@@ -617,8 +526,7 @@ private fun CameraScreen(activity: ComponentActivity) {
             }
         }
         fun zoomTo(preset: Float) {
-            if (framing.phase == Phase.SCANNING) return
-            if (preset < 1f && widest() == null) report = cameraReport(activity) else { setZoom(preset); framing.rescan() }
+            if (preset < 1f && widest() == null) report = cameraReport(activity) else { setZoom(preset) }
         }
         if (!retro) Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 6.dp),

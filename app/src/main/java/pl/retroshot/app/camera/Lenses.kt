@@ -1,4 +1,4 @@
-package pl.shotfinder.app.camera
+package pl.retroshot.app.camera
 
 import android.content.Context
 import android.hardware.camera2.CameraCharacteristics
@@ -9,7 +9,23 @@ import androidx.camera.camera2.interop.Camera2CameraInfo
 import androidx.camera.core.CameraSelector
 import java.util.Locale
 import kotlin.math.abs
-import pl.shotfinder.app.framing.Lens
+import kotlin.math.max
+
+/** Tangent of half the horizontal field of view of a lens in portrait. */
+private class Lens(val tanX: Float) {
+    companion object {
+        /** From focal length and sensor size (mm), after cropping to 4:3. */
+        fun of(focal: Float, sensorWidth: Float, sensorHeight: Float): Lens {
+            var long = max(sensorWidth, sensorHeight)
+            var short = minOf(sensorWidth, sensorHeight)
+            if (long / short > 4 / 3f) long = short * 4 / 3f else short = long * 3 / 4f
+            return Lens(short / 2 / focal)
+        }
+
+        /** A typical phone main camera (about 26 mm). */
+        val TYPICAL = Lens(0.52f)
+    }
+}
 
 private fun Context.cameras() = getSystemService(Context.CAMERA_SERVICE) as CameraManager
 
@@ -27,7 +43,7 @@ private fun CameraCharacteristics.lens(): Lens {
 }
 
 /** Field of view of the main rear camera at 1x zoom. */
-fun backLens(context: Context): Lens = runCatching {
+private fun backLens(context: Context): Lens = runCatching {
     val manager = context.cameras()
     manager.cameraIdList.map { manager.getCameraCharacteristics(it) }.first { it.isBack() }.lens()
 }.getOrDefault(Lens.TYPICAL)

@@ -1,4 +1,4 @@
-package pl.shotfinder.app.ui
+package pl.retroshot.app.ui
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -8,7 +8,7 @@ import androidx.compose.ui.graphics.Color
 val Accent = Color(0xFFFFD21F)
 
 @Composable
-fun ShotFinderTheme(content: @Composable () -> Unit) {
+fun RetroShotTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = darkColorScheme(
             primary = Accent, onPrimary = Color.Black,

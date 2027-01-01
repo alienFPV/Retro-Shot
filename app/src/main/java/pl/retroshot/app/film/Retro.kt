@@ -1,4 +1,4 @@
-package pl.shotfinder.app.framing
+package pl.retroshot.app.film
 
 import kotlin.math.max
 import kotlin.math.min

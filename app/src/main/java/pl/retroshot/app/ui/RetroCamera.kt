@@ -1,4 +1,4 @@
-package pl.shotfinder.app.ui
+package pl.retroshot.app.ui
 
 import android.view.HapticFeedbackConstants
 import androidx.compose.ui.input.pointer.pointerInput
@@ -118,7 +118,7 @@ fun RetroTop(shots: Int, menu: Boolean, onMenu: () -> Unit) {
     }.padding(horizontal = 18.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically) {
         Engraved("RetroShot", 18)
-        Box(Modifier.border(1.dp, Ink, RoundedCornerShape(3.dp)).padding(horizontal = 7.dp)) { Engraved("7.3", 9, Red) }
+        Box(Modifier.border(1.dp, Ink, RoundedCornerShape(3.dp)).padding(horizontal = 7.dp)) { Engraved("7.4", 9, Red) }
         Box(Modifier.clip(RoundedCornerShape(5.dp)).background(Cream).border(2.dp, Ink, RoundedCornerShape(5.dp))
             .padding(horizontal = 10.dp)) {
             Box(Modifier.offset(y = drum.value.dp)) { Engraved("%02d".format(shots % 37), 16) }
