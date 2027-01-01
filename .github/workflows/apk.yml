@@ -19,51 +19,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
-      - name: Prepare code and key
-        run: |
-          if [ ! -d app ]; then
-            git clone -q https://github.com/alienFPV/Shot-Finder-.git /tmp/old
-            git -C /tmp/old archive e45ea4c | tar x --exclude=.github
-            g=app/build.gradle.kts
-            sed -i 's/pl\.shotfinder\.pro/pl.retroshot.app/' $g
-            sed -i 's/versionCode = 17/versionCode = 100 + (System.getenv("BUILD_NUMBER") ?: "0").toInt()/' $g
-            sed -i 's/versionName = "6.1"/versionName = "7.0." + (System.getenv("BUILD_NUMBER") ?: "0")/' $g
-            cat >> $g <<'EOF'
-
-          android {
-              val key = signingConfigs.create("fixed") {
-                  storeFile = System.getenv("KEYSTORE_FILE")?.let { file(it) }
-                  storePassword = System.getenv("PASS")
-                  keyAlias = "retroshot"
-                  keyPassword = System.getenv("PASS")
-              }
-              buildTypes.getByName("release").signingConfig = key
-              lint.checkReleaseBuilds = false
-          }
-          EOF
-            sed -i 's/"ShotFinder"/"RetroShot"/' settings.gradle.kts
-            sed -i 's/ShotFinder needs/RetroShot needs/' app/src/main/java/pl/shotfinder/app/ui/CameraScreen.kt
-            cat > README.md <<'EOF'
-          # RetroShot
-          Retro camera app for Android: old-film looks, light leaks, Polaroid frames, photo booth and an in-app gallery. Works offline. Android 10+.
-
-          ## Install and update
-          Add this repository's address in [Obtainium](https://github.com/ImranR98/Obtainium).
-
-          ## Credits
-          The aesthetic model is based on idealo/image-quality-assessment (Apache 2.0, see LICENSE-idealo.txt).
-          EOF
-          fi
-          if [ ! -f key.enc ]; then
-            keytool -genkeypair -keystore /tmp/key.p12 -storetype PKCS12 -storepass "$PASS" -alias retroshot -keyalg RSA -keysize 2048 -validity 10000 -dname CN=RetroShot
-            openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -in /tmp/key.p12 -out key.enc -pass env:PASS
-          fi
-      - name: Unpack uploaded update
+      - name: Unpack update and save
         run: |
           shopt -s nullglob
           for z in *.zip; do unzip -oq "$z" -x '.github/*'; rm "$z"; done
-      - name: Save changes
-        run: |
+          if [ -f delete.txt ]; then
+            while read -r f; do rm -rf -- "$f"; done < delete.txt
+            rm delete.txt
+          fi
           git add -A
           git diff --cached --quiet && exit 0
           git -c user.name=github-actions -c user.email=actions@users.noreply.github.com commit -qm "Update files"
@@ -72,8 +35,8 @@ jobs:
         run: |
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in key.enc -out /tmp/release.p12 -pass env:PASS
           set -o pipefail
-          KEYSTORE_FILE=/tmp/release.p12 BUILD_NUMBER=${{ github.run_number }} sh gradlew assembleRelease --no-daemon 2>&1 | tee build.log || {
-            grep -E '^e:|error:|What went wrong' build.log | head -10 | while read -r l; do echo "::error::$l"; done
+          KEYSTORE_FILE=/tmp/release.p12 BUILD_NUMBER=${{ github.run_number }} sh gradlew assembleRelease --no-daemon 2>&1 | tee /tmp/build.log || {
+            grep -E '^e:|error:|What went wrong' /tmp/build.log | head -10 | while read -r l; do echo "::error::$l"; done
             exit 1
           }
       - name: Publish
