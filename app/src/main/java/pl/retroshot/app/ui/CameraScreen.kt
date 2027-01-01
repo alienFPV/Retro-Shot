@@ -415,7 +415,6 @@ private fun CameraScreen(activity: ComponentActivity) {
             activity.startActivity(Intent.createChooser(send, "Share photo"))
         }
     }
-    }
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().then(if (retro) Modifier.leather() else Modifier.background(Color.Black)).safeDrawingPadding()) {
         val toggleExposure: () -> Unit = {
