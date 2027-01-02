@@ -32,6 +32,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.graphics.*
@@ -52,18 +53,23 @@ private val Red = Color(0xFFB3261E)
 private val steel = listOf(Color(0xFFF1EEE6), Color(0xFFB9B6AE), Color(0xFFE2DFD7), Color(0xFF8E8B84), Color(0xFFCFCCC4))
 
 /** Camera bodies for the best looks, modelled on classic camera types (no brands or logos). */
-class Body(val name: String, val cover: Color, val metal: List<Color>, val accent: Color, val wood: Boolean = false, val corner: Int = 12)
+class Body(val name: String, val cover: Color, val metal: List<Color>, val accent: Color, val wood: Boolean = false, val corner: Int = 12,
+    val button: Color = Color(0xFFB3261E), val bezel: Color = Color(0xFF4A4743))
 
 fun bodyFor(look: Look): Body? = when (look) {
     Look.RETRO -> Body("70s SLR", Color(0xFF1C1A18), steel, Color(0xFFE0A526))
     Look.NOIR -> Body("RANGEFINDER", Color(0xFF0C0C0C),
-        listOf(Color(0xFFFFFFFF), Color(0xFFBFC2C4), Color(0xFFE8EAEB), Color(0xFF85898C), Color(0xFFD5D8DA)), Color(0xFFD9D9D9), corner = 24)
+        listOf(Color(0xFFFFFFFF), Color(0xFFBFC2C4), Color(0xFFE8EAEB), Color(0xFF85898C), Color(0xFFD5D8DA)), Color(0xFFD9D9D9), corner = 24,
+        button = Color(0xFF34373A), bezel = Color(0xFF8B9093))
     Look.GOLDEN -> Body("COMPACT", Color(0xFF5A3119),
-        listOf(Color(0xFFFFF0C2), Color(0xFFC9A24E), Color(0xFFF0D68C), Color(0xFF8F6D27), Color(0xFFD9B968)), Color(0xFFE8B84A), corner = 18)
+        listOf(Color(0xFFFFF0C2), Color(0xFFC9A24E), Color(0xFFF0D68C), Color(0xFF8F6D27), Color(0xFFD9B968)), Color(0xFFE8B84A), corner = 18,
+        button = Color(0xFFD8741A), bezel = Color(0xFFA8853C))
     Look.SEPIA -> Body("BOX CAMERA", Color(0xFF6B4226),
-        listOf(Color(0xFFEBD3A0), Color(0xFFA97F3C), Color(0xFFD4B06A), Color(0xFF6E4F20), Color(0xFFB8934F)), Color(0xFFC9975A), wood = true, corner = 4)
+        listOf(Color(0xFFEBD3A0), Color(0xFFA97F3C), Color(0xFFD4B06A), Color(0xFF6E4F20), Color(0xFFB8934F)), Color(0xFFC9975A), wood = true, corner = 4,
+        button = Color(0xFFA97F3C), bezel = Color(0xFF8A5A34))
     Look.FADE -> Body("INSTANT", Color(0xFF3F4A48),
-        listOf(Color(0xFFFFFCF3), Color(0xFFDDD6C5), Color(0xFFF6F1E4), Color(0xFFB4AC99), Color(0xFFE9E3D3)), Color(0xFF7FB7B0), corner = 30)
+        listOf(Color(0xFFFFFCF3), Color(0xFFDDD6C5), Color(0xFFF6F1E4), Color(0xFFB4AC99), Color(0xFFE9E3D3)), Color(0xFF7FB7B0), corner = 30,
+        button = Color(0xFFE0533D), bezel = Color(0xFFE9E3D3))
     else -> null
 }
 
@@ -165,7 +171,7 @@ private fun DrawScope.metalBase(radius: Float) {
 }
 
 private fun DrawScope.metalFace(radius: Float) {
-    drawCircle(Brush.sweepGradient(steel + steel.reversed(), center), radius * 0.9f)
+    drawCircle(Brush.sweepGradient(currentBody.metal + currentBody.metal.reversed(), center), radius * 0.9f)
     // knurled edge
     for (i in 0 until 60) rotate(i * 6f) {
         drawLine(Ink.copy(alpha = 0.55f), center + Offset(0f, -radius * 0.89f), center + Offset(0f, -radius * 0.75f), radius * 0.035f)
@@ -216,7 +222,9 @@ private fun Dial(name: String, value: String, position: Int, enabled: Boolean = 
 fun RetroTop(shots: Int, menu: Boolean, onMenu: () -> Unit) {
     val drum = remember { Animatable(0f) }
     LaunchedEffect(shots) { drum.snapTo(-18f); drum.animateTo(0f, tween(450)) }
-    Row(Modifier.entrance(-1).fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 8.dp)
+    Column(Modifier.entrance(-1)) {
+    TopDeck()
+    Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
         .raised(currentBody.corner.dp, 5.dp).clip(RoundedCornerShape(currentBody.corner.dp)).chrome().bevel(currentBody.corner.dp).drawBehind {
             // strap lugs on both sides
             for (x in listOf(16.dp.toPx(), size.width - 16.dp.toPx())) {
@@ -231,12 +239,91 @@ fun RetroTop(shots: Int, menu: Boolean, onMenu: () -> Unit) {
             Engraved("RetroShot", 18)
             Engraved(currentBody.name, 8)
         }
-        Box(Modifier.border(1.dp, Ink, RoundedCornerShape(3.dp)).padding(horizontal = 7.dp)) { Engraved("8.3", 9, Red) }
+        Box(Modifier.border(1.dp, Ink, RoundedCornerShape(3.dp)).padding(horizontal = 7.dp)) { Engraved("8.4", 9, Red) }
         Box(Modifier.clip(RoundedCornerShape(5.dp)).background(Cream).border(2.dp, Ink, RoundedCornerShape(5.dp))
             .padding(horizontal = 10.dp)) {
             Box(Modifier.offset(y = drum.value.dp)) { Engraved("%02d".format(shots % 37), 16) }
         }
         RetroKey("Menu", menu, true, onMenu)
+    }
+    }
+}
+
+/** What sticks out of the top of each camera type. */
+@Composable
+private fun TopDeck() {
+    Canvas(Modifier.fillMaxWidth().padding(horizontal = 26.dp).height(38.dp)) {
+        val body = currentBody
+        val w = size.width
+        val h = size.height
+        val metal = Brush.verticalGradient(body.metal)
+        fun block(x: Float, y: Float, width: Float, radius: Float = 8f, brush: Brush = metal) {
+            drawRoundRect(brush, Offset(x, y), Size(width, h - y + radius), CornerRadius(radius))
+            drawLine(Color.White.copy(alpha = 0.7f), Offset(x + radius, y + 2f), Offset(x + width - radius, y + 2f), 2f)
+        }
+        fun glass(x: Float, y: Float, width: Float, height: Float) {
+            drawRoundRect(Ink, Offset(x - 4f, y - 4f), Size(width + 8f, height + 8f), CornerRadius(6f))
+            drawRoundRect(Brush.linearGradient(listOf(Color(0xFF9CC3D6), Color(0xFF1B2A36), Color(0xFF39566B)),
+                Offset(x, y), Offset(x + width, y + height)), Offset(x, y), Size(width, height), CornerRadius(4f))
+        }
+        fun knob(x: Float, width: Float) {
+            block(x, h * 0.45f, width, 6f)
+            var tooth = x + 6f
+            while (tooth < x + width - 4f) {
+                drawLine(Ink.copy(alpha = 0.6f), Offset(tooth, h * 0.52f), Offset(tooth, h * 0.95f), 3f)
+                tooth += 9f
+            }
+        }
+        when (body.name) {
+            "70s SLR" -> {
+                // pentaprism with a hot shoe, rewind and speed knobs
+                val hump = Path().apply {
+                    moveTo(w * 0.33f, h); lineTo(w * 0.42f, h * 0.18f); lineTo(w * 0.58f, h * 0.18f); lineTo(w * 0.67f, h); close()
+                }
+                drawPath(hump, metal)
+                drawPath(hump, Ink, style = Stroke(2f))
+                drawRect(Ink, Offset(w * 0.45f, h * 0.06f), Size(w * 0.1f, h * 0.14f))
+                knob(w * 0.04f, w * 0.14f)
+                knob(w * 0.8f, w * 0.16f)
+            }
+            "RANGEFINDER" -> {
+                block(0f, h * 0.15f, w, 10f)
+                glass(w * 0.07f, h * 0.38f, w * 0.1f, h * 0.42f)
+                glass(w * 0.24f, h * 0.44f, w * 0.06f, h * 0.3f)
+                glass(w * 0.4f, h * 0.34f, w * 0.22f, h * 0.5f)
+                knob(w * 0.76f, w * 0.18f)
+            }
+            "COMPACT" -> {
+                block(w * 0.04f, h * 0.08f, w * 0.34f, 12f)
+                glass(w * 0.08f, h * 0.3f, w * 0.26f, h * 0.48f)
+                for (i in 1..6) {
+                    val x = w * (0.08f + 0.26f * i / 7f)
+                    drawLine(Color.White.copy(alpha = 0.6f), Offset(x, h * 0.34f), Offset(x, h * 0.74f), 3f)
+                }
+                glass(w * 0.56f, h * 0.36f, w * 0.12f, h * 0.44f)
+                knob(w * 0.8f, w * 0.14f)
+            }
+            "BOX CAMERA" -> {
+                // leather carrying handle and two small finders
+                val handle = Path().apply { moveTo(w * 0.28f, h); cubicTo(w * 0.33f, -h * 0.2f, w * 0.67f, -h * 0.2f, w * 0.72f, h) }
+                drawPath(handle, Color(0xFF2E1A0E), style = Stroke(h * 0.3f, cap = StrokeCap.Round))
+                drawPath(handle, Color(0xFFD4B06A), style = Stroke(2f))
+                for (x in listOf(w * 0.28f, w * 0.72f)) drawCircle(metal, h * 0.24f, Offset(x, h * 0.82f))
+                for (x in listOf(w * 0.05f, w * 0.83f)) {
+                    block(x, h * 0.28f, w * 0.12f, 4f)
+                    glass(x + w * 0.025f, h * 0.48f, w * 0.07f, h * 0.36f)
+                }
+            }
+            else -> {
+                // instant camera: flash, finder and a rounded hood
+                block(w * 0.02f, h * 0.05f, w * 0.28f, 18f)
+                glass(w * 0.07f, h * 0.28f, w * 0.18f, h * 0.44f)
+                block(w * 0.34f, h * 0.55f, w * 0.32f, 14f)
+                drawLine(Ink, Offset(w * 0.38f, h * 0.76f), Offset(w * 0.62f, h * 0.76f), 7f, StrokeCap.Round)
+                block(w * 0.72f, h * 0.12f, w * 0.24f, 18f)
+                glass(w * 0.78f, h * 0.34f, w * 0.12f, h * 0.42f)
+            }
+        }
     }
 }
 
@@ -389,8 +476,9 @@ fun playClick() {
 /** Black viewfinder surround with four screws. */
 fun Modifier.viewfinder() = this
     .raised(14.dp, 6.dp, Color(0xFF050404))
-    .background(Brush.verticalGradient(listOf(Color(0xFF4A4743), Color(0xFF0B0A09))), RoundedCornerShape(14.dp))
     .drawBehind {
+        val bezel = currentBody.bezel
+        drawRoundRect(Brush.verticalGradient(listOf(bezel, lerp(bezel, Color.Black, 0.75f))), cornerRadius = CornerRadius(14.dp.toPx()))
         val inset = 7.dp.toPx()
         for (x in listOf(inset, size.width - inset)) for (y in listOf(inset, size.height - inset)) {
             drawCircle(Brush.radialGradient(listOf(Color.White, Color(0xFF77746D)), Offset(x - 3f, y - 3f), 4.dp.toPx()), 3.5.dp.toPx(), Offset(x, y))
@@ -462,8 +550,9 @@ fun RetroShutterRow(
                 // red dome that sinks when pressed
                 val down = (1f - travel) * s * 0.25f
                 val top = center + Offset(0f, down - s * 0.035f)
-                drawCircle(Color(0xFF50100C), s * 0.245f, center + Offset(0f, s * 0.015f))
-                drawCircle(Brush.radialGradient(listOf(Color(0xFFFF7A6C), Red, Color(0xFF6E120D)),
+                val cap = currentBody.button
+                drawCircle(lerp(cap, Color.Black, 0.55f), s * 0.245f, center + Offset(0f, s * 0.015f))
+                drawCircle(Brush.radialGradient(listOf(lerp(cap, Color.White, 0.4f), cap, lerp(cap, Color.Black, 0.45f)),
                     top - Offset(s * 0.08f, s * 0.08f), s * 0.34f), s * 0.24f, top)
                 drawOval(Color.White.copy(alpha = 0.3f), top - Offset(s * 0.15f, s * 0.18f), Size(s * 0.17f, s * 0.09f))
             }

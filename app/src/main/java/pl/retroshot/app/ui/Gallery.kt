@@ -156,8 +156,6 @@ fun Gallery(onDeleted: (Uri) -> Unit, onClose: () -> Unit) {
         }
         if (shown != null) {
             Photo(shown.uri, 2048, version, ContentScale.Fit, Modifier.fillMaxWidth().weight(1f))
-            Text(label(context, shown), color = Color(0xFFF4EFE4), fontSize = 26.sp, fontFamily = handwritten(),
-                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(16.dp))
         } else LazyColumn(Modifier.fillMaxSize()) {
             items(list.chunked(3)) { row -> Line(row) { open = it; sure = false } }
         }
