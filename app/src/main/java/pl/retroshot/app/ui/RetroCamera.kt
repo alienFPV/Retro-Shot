@@ -6,6 +6,11 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
@@ -27,6 +32,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -187,7 +193,7 @@ fun RetroTop(shots: Int, menu: Boolean, onMenu: () -> Unit) {
         }.padding(horizontal = 32.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically) {
         Engraved("RetroShot", 18)
-        Box(Modifier.border(1.dp, Ink, RoundedCornerShape(3.dp)).padding(horizontal = 7.dp)) { Engraved("8.1", 9, Red) }
+        Box(Modifier.border(1.dp, Ink, RoundedCornerShape(3.dp)).padding(horizontal = 7.dp)) { Engraved("8.2", 9, Red) }
         Box(Modifier.clip(RoundedCornerShape(5.dp)).background(Cream).border(2.dp, Ink, RoundedCornerShape(5.dp))
             .padding(horizontal = 10.dp)) {
             Box(Modifier.offset(y = drum.value.dp)) { Engraved("%02d".format(shots % 37), 16) }
@@ -398,5 +404,108 @@ fun RetroShutterRow(
             Canvas(Modifier.fillMaxSize()) { metalDisc(size.minDimension / 2) }
             Text("⟲", color = Ink, fontSize = 22.sp, modifier = Modifier.rotate(spin))
         }
+    }
+}
+
+/** Aperture blades close over the viewfinder and open again for every photo. */
+@Composable
+fun RetroIris(busy: Boolean, modifier: Modifier = Modifier) {
+    val closed = remember { Animatable(0f) }
+    var fired by remember { mutableStateOf(0) }
+    LaunchedEffect(busy) { if (busy) fired++ }
+    // keyed on the shot count, so a fast capture cannot cut the movement short
+    LaunchedEffect(fired) {
+        if (fired > 0) {
+            closed.animateTo(1f, tween(120))
+            closed.animateTo(0f, tween(280))
+        }
+    }
+    Canvas(modifier) {
+        val p = closed.value
+        if (p <= 0.001f) return@Canvas
+        val open = kotlin.math.hypot(size.width, size.height) / 2f / 0.866f * (1f - p)
+        val corners = List(6) {
+            val a = Math.toRadians(it * 60.0 + p * 70.0)
+            center + Offset(kotlin.math.cos(a).toFloat(), kotlin.math.sin(a).toFloat()) * open
+        }
+        val blades = Path().apply {
+            fillType = PathFillType.EvenOdd
+            addRect(androidx.compose.ui.geometry.Rect(Offset.Zero, size))
+            moveTo(corners[0].x, corners[0].y)
+            for (c in corners.drop(1)) lineTo(c.x, c.y)
+            close()
+        }
+        clipRect {
+            drawPath(blades, Color(0xFF141311))
+            for (i in 0 until 6) {
+                val from = corners[i]
+                val edge = corners[(i + 1) % 6] - from
+                val far = if (open > 1f) corners[(i + 1) % 6] + edge * (size.maxDimension / open)
+                    else center + Offset(size.maxDimension, 0f)
+                drawLine(Color(0xFF6A665F), from, far, 2.dp.toPx())
+            }
+        }
+    }
+}
+
+/** Working insides of the camera: gears, film transport, meter needle and ready lamp. */
+@Composable
+fun RetroTransport(shots: Int, busy: Boolean) {
+    val wound by animateFloatAsState(shots.toFloat(), tween(700), label = "film")
+    val kick by animateFloatAsState(if (busy) 1f else 0f, spring(dampingRatio = 0.25f, stiffness = 200f), label = "kick")
+    val idle = rememberInfiniteTransition(label = "idle")
+    val sway by idle.animateFloat(-1f, 1f, infiniteRepeatable(tween(1400), RepeatMode.Reverse), label = "sway")
+    val tick by idle.animateFloat(0f, 360f, infiniteRepeatable(tween(9000, easing = LinearEasing)), label = "tick")
+    Canvas(Modifier.entrance(1, 120).fillMaxWidth().padding(horizontal = 14.dp).height(34.dp)) {
+        val h = size.height
+        val r = h * 0.46f
+
+        fun gear(x: Float, angle: Float, radius: Float) {
+            val c = Offset(x, h / 2)
+            rotate(angle, c) {
+                for (i in 0 until 10) rotate(i * 36f, c) {
+                    drawLine(Color(0xFF9A968D), c, c + Offset(0f, -radius), radius * 0.24f)
+                }
+                drawCircle(Brush.sweepGradient(steel + steel.reversed(), c), radius * 0.76f, c)
+                drawLine(Ink, c - Offset(radius * 0.5f, 0f), c + Offset(radius * 0.5f, 0f), radius * 0.16f)
+            }
+        }
+        gear(r, wound * 240f + tick, r)
+        gear(r * 2.75f, -(wound * 320f + tick * 1.4f), r * 0.72f)
+
+        // film moving one frame for every photo
+        val left = r * 4f
+        val right = size.width - h * 2.6f
+        val step = 14.dp.toPx()
+        drawRect(Color(0xFF4A2C17), Offset(left, h * 0.08f), Size(right - left, h * 0.84f))
+        clipRect(left, 0f, right, h) {
+            var x = left - step + (wound * step * 5f) % step
+            while (x < right) {
+                for (y in listOf(h * 0.15f, h * 0.71f)) {
+                    drawRoundRect(Color(0xFF0B0A09), Offset(x, y), Size(step * 0.5f, h * 0.14f), CornerRadius(3f))
+                }
+                x += step
+            }
+            var edge = left - step * 5f + (wound * step * 5f) % (step * 5f)
+            while (edge < right) {
+                drawRect(Color(0xFF8A5A34), Offset(edge + 3f, h * 0.35f), Size(step * 5f - 6f, h * 0.3f))
+                edge += step * 5f
+            }
+        }
+
+        // meter window with a swinging needle
+        val meter = Offset(size.width - h * 2.4f, 0f)
+        drawRoundRect(Cream, meter, Size(h * 1.6f, h), CornerRadius(6f))
+        val foot = meter + Offset(h * 0.8f, h * 0.92f)
+        rotate(sway * 7f + kick * 38f, foot) {
+            drawLine(Red, foot, foot - Offset(0f, h * 0.78f), 2.dp.toPx(), StrokeCap.Round)
+        }
+        drawCircle(Ink, h * 0.1f, foot)
+
+        // lamp: pulses green when ready, red while the photo is being saved
+        val lamp = Offset(size.width - h * 0.3f, h / 2)
+        val light = if (busy) Color(0xFFFF4A3D) else Color(0xFF5BD16A)
+        drawCircle(light.copy(alpha = 0.25f + 0.1f * sway), h * 0.3f, lamp)
+        drawCircle(light, h * 0.17f, lamp)
     }
 }

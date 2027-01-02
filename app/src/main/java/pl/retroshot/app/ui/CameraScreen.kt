@@ -481,6 +481,7 @@ private fun CameraScreen(activity: ComponentActivity) {
             if (countdown > 0) Text("$countdown", color = Color.White, fontSize = 120.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.align(Alignment.Center))
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = shutterFlash.value)))
+            if (retro) RetroIris(busy, Modifier.fillMaxSize())
             val exposure = camera.cameraInfo?.exposureState?.takeIf { !smart && it.isExposureCompensationSupported }
             if (!retro && (exposure != null || look != Look.NONE)) Column(
                 Modifier.align(Alignment.BottomCenter).padding(start = 20.dp, end = 20.dp, bottom = 62.dp)
@@ -544,6 +545,7 @@ private fun CameraScreen(activity: ComponentActivity) {
         } else Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.Center) {
             Chip("Filter: ${if (look == Look.CUSTOM) tune.name else look.label}  ▾", false) { showLooks = true }
         }
+        if (retro) RetroTransport(shots, busy)
         if (retro) RetroShutterRow(thumbnail, busy, onGallery = { gallery = true }, onShoot = ::press,
             onSwitch = ::switchSide, modifier = Modifier.height(116.dp))
         else Row(
