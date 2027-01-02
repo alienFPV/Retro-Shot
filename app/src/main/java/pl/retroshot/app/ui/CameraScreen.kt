@@ -416,7 +416,8 @@ private fun CameraScreen(activity: ComponentActivity) {
         }
     }
     Box(Modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize().then(if (retro) Modifier.leather() else Modifier.background(Color.Black)).safeDrawingPadding()) {
+    Column(Modifier.fillMaxSize().then(if (retro) Modifier.leather() else Modifier.background(Color.Black)).safeDrawingPadding(),
+        verticalArrangement = if (retro) Arrangement.SpaceBetween else Arrangement.Top) {
         val toggleExposure: () -> Unit = {
             smart = !smart
             if (!smart) {
@@ -544,7 +545,7 @@ private fun CameraScreen(activity: ComponentActivity) {
             Chip("Filter: ${if (look == Look.CUSTOM) tune.name else look.label}  ▾", false) { showLooks = true }
         }
         if (retro) RetroShutterRow(thumbnail, busy, onGallery = { gallery = true }, onShoot = ::press,
-            onSwitch = ::switchSide, modifier = Modifier.height(104.dp))
+            onSwitch = ::switchSide, modifier = Modifier.height(116.dp))
         else Row(
             Modifier.fillMaxWidth().weight(1f),
             horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically

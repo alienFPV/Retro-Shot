@@ -21,7 +21,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.*
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -65,14 +69,46 @@ private fun Modifier.chrome() = drawWithCache {
     }
 }
 
-private fun DrawScope.metalDisc(radius: Float) {
-    drawCircle(Color.Black.copy(alpha = 0.45f), radius, center + Offset(0f, radius * 0.09f))
-    drawCircle(Brush.sweepGradient(steel + steel.reversed(), center), radius * 0.97f)
+/** Side wall and drop shadow under a raised part. Drawn outside the bounds, so put it before any clip. */
+private fun Modifier.raised(radius: Dp, depth: Dp = 4.dp, side: Color = Color(0xFF5E5A53)) = drawBehind {
+    val r = CornerRadius(radius.toPx())
+    val d = depth.toPx()
+    drawRoundRect(Color.Black.copy(alpha = 0.22f), Offset(0f, d * 2f), size, r)
+    drawRoundRect(Color.Black.copy(alpha = 0.35f), Offset(0f, d * 1.5f), size, r)
+    drawRoundRect(side, Offset(0f, d), size, r)
+}
+
+/** Light along the top edge and shade along the bottom one. */
+private fun Modifier.bevel(radius: Dp) = drawWithContent {
+    drawContent()
+    val w = 1.5.dp.toPx()
+    drawRoundRect(
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.85f), Color.Transparent, Color.Black.copy(alpha = 0.45f))),
+        Offset(w / 2, w / 2), Size(size.width - w, size.height - w), CornerRadius(radius.toPx()), style = Stroke(w),
+    )
+}
+
+/** Shadow and side wall of a knob. Stays inside the canvas, so nothing gets cut off. */
+private fun DrawScope.metalBase(radius: Float) {
+    drawCircle(Color.Black.copy(alpha = 0.4f), radius * 0.91f, center + Offset(0f, radius * 0.09f))
+    drawCircle(Brush.horizontalGradient(listOf(Color(0xFF47443F), Color(0xFFA5A29A), Color(0xFF34322E))),
+        radius * 0.9f, center + Offset(0f, radius * 0.06f))
+}
+
+private fun DrawScope.metalFace(radius: Float) {
+    drawCircle(Brush.sweepGradient(steel + steel.reversed(), center), radius * 0.9f)
     // knurled edge
     for (i in 0 until 60) rotate(i * 6f) {
-        drawLine(Ink.copy(alpha = 0.55f), center + Offset(0f, -radius * 0.96f), center + Offset(0f, -radius * 0.8f), radius * 0.035f)
+        drawLine(Ink.copy(alpha = 0.55f), center + Offset(0f, -radius * 0.89f), center + Offset(0f, -radius * 0.75f), radius * 0.035f)
     }
-    drawCircle(Brush.linearGradient(listOf(Color(0xFFF6F3EB), Color(0xFF9A978F))), radius * 0.74f)
+    drawCircle(Color.Black.copy(alpha = 0.3f), radius * 0.71f)
+    drawCircle(Brush.linearGradient(listOf(Color.White, Color(0xFF8E8B84)),
+        center - Offset(radius, radius) * 0.5f, center + Offset(radius, radius) * 0.5f), radius * 0.68f)
+}
+
+private fun DrawScope.metalDisc(radius: Float) {
+    metalBase(radius)
+    metalFace(radius)
 }
 
 private fun Modifier.tap(enabled: Boolean = true, action: () -> Unit): Modifier = composed {
@@ -94,8 +130,9 @@ private fun Dial(name: String, value: String, position: Int, enabled: Boolean = 
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.alpha(if (enabled) 1f else 0.4f)) {
         Box(Modifier.size(50.dp).clip(CircleShape).tap(enabled, onClick), contentAlignment = Alignment.Center) {
             Canvas(Modifier.fillMaxSize()) {
+                metalBase(size.minDimension / 2)
                 rotate(angle) {
-                    metalDisc(size.minDimension / 2)
+                    metalFace(size.minDimension / 2)
                     drawCircle(Red, size.minDimension * 0.04f, Offset(center.x, size.height * 0.17f))
                 }
             }
@@ -109,16 +146,19 @@ private fun Dial(name: String, value: String, position: Int, enabled: Boolean = 
 fun RetroTop(shots: Int, menu: Boolean, onMenu: () -> Unit) {
     val drum = remember { Animatable(0f) }
     LaunchedEffect(shots) { drum.snapTo(-18f); drum.animateTo(0f, tween(450)) }
-    Row(Modifier.fillMaxWidth().chrome().drawBehind {
-        // strap lugs on both sides
-        for (x in listOf(0f, size.width)) {
-            drawCircle(Ink, 11.dp.toPx(), Offset(x, center.y))
-            drawCircle(Color(0xFFCFCCC4), 6.dp.toPx(), Offset(x, center.y))
-        }
-    }.padding(horizontal = 18.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween,
+    Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 8.dp)
+        .raised(12.dp, 5.dp).clip(RoundedCornerShape(12.dp)).chrome().bevel(12.dp).drawBehind {
+            // strap lugs on both sides
+            for (x in listOf(16.dp.toPx(), size.width - 16.dp.toPx())) {
+                val c = Offset(x, center.y)
+                drawCircle(Color.Black.copy(alpha = 0.35f), 9.dp.toPx(), c + Offset(0f, 2.dp.toPx()))
+                drawCircle(Brush.sweepGradient(steel + steel.reversed(), c), 9.dp.toPx(), c)
+                drawCircle(Ink, 4.dp.toPx(), c)
+            }
+        }.padding(horizontal = 32.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically) {
         Engraved("RetroShot", 18)
-        Box(Modifier.border(1.dp, Ink, RoundedCornerShape(3.dp)).padding(horizontal = 7.dp)) { Engraved("7.4", 9, Red) }
+        Box(Modifier.border(1.dp, Ink, RoundedCornerShape(3.dp)).padding(horizontal = 7.dp)) { Engraved("8.0", 9, Red) }
         Box(Modifier.clip(RoundedCornerShape(5.dp)).background(Cream).border(2.dp, Ink, RoundedCornerShape(5.dp))
             .padding(horizontal = 10.dp)) {
             Box(Modifier.offset(y = drum.value.dp)) { Engraved("%02d".format(shots % 37), 16) }
@@ -154,15 +194,19 @@ fun RetroScale(label: String, value: Float, range: ClosedFloatingPointRange<Floa
 fun RetroLensRow(zooms: List<Pair<String, Boolean>>, onZoom: (Int) -> Unit, film: String, color: Color, onFilm: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.clip(RoundedCornerShape(22.dp)).chrome().padding(4.dp)) {
+        Row(Modifier.raised(26.dp).clip(RoundedCornerShape(26.dp)).chrome().bevel(26.dp).padding(4.dp)) {
             zooms.forEachIndexed { i, (text, on) ->
-                Box(Modifier.size(44.dp).clip(CircleShape).background(if (on) Ink else Color.Transparent)
+                Box(Modifier.size(44.dp).clip(CircleShape)
+                    .background(Brush.radialGradient(if (on) listOf(Color(0xFF55514B), Color(0xFF0E0D0C)) else listOf(Color.Transparent, Color.Transparent)))
                     .tap { onZoom(i) }, contentAlignment = Alignment.Center) { Engraved(text, 12, if (on) Cream else Ink) }
             }
         }
         Row(Modifier.tap(true, onFilm), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(10.dp, 30.dp).background(Brush.horizontalGradient(steel)))
-            Column(Modifier.width(110.dp).clip(RoundedCornerShape(6.dp)).background(color).padding(6.dp),
+            Box(Modifier.size(10.dp, 30.dp).raised(2.dp, 3.dp).background(Brush.verticalGradient(steel)))
+            Column(Modifier.width(110.dp).raised(10.dp, 4.dp, Color(0xFF7A560F)).clip(RoundedCornerShape(10.dp)).background(color)
+                .background(Brush.horizontalGradient(0f to Color.Black.copy(alpha = 0.35f), 0.25f to Color.White.copy(alpha = 0.3f),
+                    0.65f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.4f)))
+                .bevel(10.dp).padding(horizontal = 6.dp, vertical = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Engraved(film.uppercase(), 12, Ink)
                 Engraved("ISO 400 · 36", 8, Ink)
@@ -228,18 +272,23 @@ fun playWind() {
 
 /** Black viewfinder surround with four screws. */
 fun Modifier.viewfinder() = this
-    .shadow(10.dp, RoundedCornerShape(14.dp))
+    .raised(14.dp, 6.dp, Color(0xFF050404))
     .background(Brush.verticalGradient(listOf(Color(0xFF4A4743), Color(0xFF0B0A09))), RoundedCornerShape(14.dp))
     .drawBehind {
-        val inset = 5.dp.toPx()
+        val inset = 7.dp.toPx()
         for (x in listOf(inset, size.width - inset)) for (y in listOf(inset, size.height - inset)) {
-            drawCircle(Color(0xFFB9B6AE), 3.dp.toPx(), Offset(x, y))
+            drawCircle(Brush.radialGradient(listOf(Color.White, Color(0xFF77746D)), Offset(x - 3f, y - 3f), 4.dp.toPx()), 3.5.dp.toPx(), Offset(x, y))
             drawLine(Ink, Offset(x - 5f, y - 5f), Offset(x + 5f, y + 5f), 2f)
         }
     }
-    .padding(7.dp)
+    .bevel(14.dp)
+    .padding(13.dp)
     .drawWithContent {
         drawContent()
+        // the picture sits recessed inside the bezel
+        val deep = 10.dp.toPx()
+        drawRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.5f), Color.Transparent), 0f, deep), size = Size(size.width, deep))
+        drawRect(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.35f), Color.Transparent), 0f, deep), size = Size(deep, size.height))
         drawRect(Brush.linearGradient(0f to Color.White.copy(alpha = 0.13f), 0.35f to Color.Transparent))
         val m = 22.dp.toPx(); val l = 18.dp.toPx(); val c = Cream.copy(alpha = 0.7f)
         for ((x, dx) in listOf(m to l, size.width - m to -l)) for ((y, dy) in listOf(m to l, size.height - m to -l)) {
@@ -252,10 +301,10 @@ fun Modifier.viewfinder() = this
 @Composable
 fun RetroKey(label: String, on: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     val drop by animateDpAsState(if (on) 3.dp else 0.dp, label = "key")
-    Box(Modifier.padding(top = drop, bottom = 3.dp - drop).shadow(3.dp - drop, RoundedCornerShape(8.dp))
+    Box(Modifier.padding(top = drop, bottom = 6.dp - drop).raised(8.dp, 4.dp - drop, Color(0xFF8A8069))
         .clip(RoundedCornerShape(8.dp))
         .background(Brush.verticalGradient(if (on) listOf(Color(0xFFCFC6AE), Cream) else listOf(Cream, Color(0xFFC4BBA3))))
-        .alpha(if (enabled) 1f else 0.4f).tap(enabled, onClick).padding(horizontal = 12.dp, vertical = 8.dp)) {
+        .bevel(8.dp).alpha(if (enabled) 1f else 0.4f).tap(enabled, onClick).padding(horizontal = 12.dp, vertical = 8.dp)) {
         Engraved(label.uppercase(), 11, if (on) Red else Ink)
     }
 }
@@ -273,25 +322,37 @@ fun RetroShutterRow(
     LaunchedEffect(busy) { if (!busy) { wind.animateTo(55f, tween(220)); wind.animateTo(0f, tween(350)) } }
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
         // last photo as a print tucked into a holder
-        Box(Modifier.size(58.dp).rotate(-4f).shadow(4.dp).background(Cream).padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 11.dp)
+        Box(Modifier.size(58.dp).rotate(-4f).raised(1.dp, 4.dp, Color(0xFFA89F8A)).background(Cream).padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 11.dp)
             .background(Ink).tap(true, onGallery)) {
             thumbnail?.let { Image(it, "Last photo", Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop) }
         }
-        Box(Modifier.size(86.dp).clickable(touch, indication = null, enabled = !busy, onClickLabel = "Take photo") {
+        Box(Modifier.size(92.dp).clickable(touch, indication = null, enabled = !busy, onClickLabel = "Take photo") {
             view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             onShoot()
         }) {
             Canvas(Modifier.fillMaxSize()) {
-                metalDisc(size.minDimension / 2)
-                drawCircle(Color(0xFF55524C), size.minDimension * 0.29f)
-                drawCircle(Brush.radialGradient(listOf(Color(0xFFE4574C), Red, Color(0xFF6E120D)), center - Offset(12f, 12f),
-                    size.minDimension * 0.34f), size.minDimension * 0.26f * travel)
+                val s = size.minDimension
+                metalDisc(s / 2)
+                drawCircle(Color(0xFF34312D), s * 0.28f)
+                // red dome that sinks when pressed
+                val down = (1f - travel) * s * 0.25f
+                val top = center + Offset(0f, down - s * 0.035f)
+                drawCircle(Color(0xFF50100C), s * 0.245f, center + Offset(0f, s * 0.015f))
+                drawCircle(Brush.radialGradient(listOf(Color(0xFFFF7A6C), Red, Color(0xFF6E120D)),
+                    top - Offset(s * 0.08f, s * 0.08f), s * 0.34f), s * 0.24f, top)
+                drawOval(Color.White.copy(alpha = 0.3f), top - Offset(s * 0.15f, s * 0.18f), Size(s * 0.17f, s * 0.09f))
             }
         }
         Canvas(Modifier.size(34.dp, 70.dp)) {
             rotate(wind.value, Offset(center.x, size.height * 0.8f)) {
-                drawLine(Color(0xFFB9B6AE), Offset(center.x, size.height * 0.8f), Offset(center.x, size.height * 0.15f), 9.dp.toPx(), StrokeCap.Round)
-                drawCircle(Ink, 7.dp.toPx(), Offset(center.x, size.height * 0.15f))
+                val foot = Offset(center.x, size.height * 0.8f)
+                val head = Offset(center.x, size.height * 0.15f)
+                val shade = Offset(3.dp.toPx(), 4.dp.toPx())
+                drawLine(Color.Black.copy(alpha = 0.4f), foot + shade, head + shade, 10.dp.toPx(), StrokeCap.Round)
+                drawLine(Brush.horizontalGradient(listOf(Color(0xFF6C6962), Color.White, Color(0xFF6C6962)),
+                    center.x - 5.dp.toPx(), center.x + 5.dp.toPx()), foot, head, 10.dp.toPx(), StrokeCap.Round)
+                drawCircle(Brush.radialGradient(listOf(Color(0xFF77726A), Color(0xFF0E0D0C)),
+                    head - Offset(3.dp.toPx(), 3.dp.toPx()), 10.dp.toPx()), 8.dp.toPx(), head)
             }
         }
         Box(Modifier.size(58.dp).clip(CircleShape).tap(true, onSwitch), contentAlignment = Alignment.Center) {
