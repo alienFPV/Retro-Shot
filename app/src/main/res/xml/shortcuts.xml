@@ -1,0 +1,12 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="retro" android:shortcutShortLabel="@string/retro">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="pl.retroshot.app" android:targetClass="pl.retroshot.app.MainActivity">
+            <extra android:name="look" android:value="RETRO" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="disposable" android:shortcutShortLabel="@string/disposable">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="pl.retroshot.app" android:targetClass="pl.retroshot.app.MainActivity">
+            <extra android:name="look" android:value="DISPOSABLE" />
+        </intent>
+    </shortcut>
+</shortcuts>

@@ -27,8 +27,8 @@ fun TunePanel(tune: Tune, onLook: (Tune) -> Unit, onChange: (Tune) -> Unit, onCl
             .verticalScroll(rememberScrollState()).padding(16.dp)
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Tune", color = Color.White, fontSize = 18.sp)
-            Chip("Done", true, onClick = onClose)
+            Text("Dostrój", color = Color.White, fontSize = 18.sp)
+            Chip("Gotowe", true, onClick = onClose)
         }
         @Composable
         fun line(label: String, value: Float, low: Float, set: (Float) -> Unit) =
@@ -37,12 +37,12 @@ fun TunePanel(tune: Tune, onLook: (Tune) -> Unit, onChange: (Tune) -> Unit, onCl
                 Slider(value, set, Modifier.weight(1f).height(40.dp), valueRange = low..1f)
             }
         OutlinedTextField(tune.name, { onLook(tune.copy(name = it.take(12))) }, label = { Text("Filter name") }, singleLine = true)
-        line("Warmth", tune.warmth, -1f) { onLook(tune.copy(warmth = it)) }
-        line("Contrast", tune.contrast, -1f) { onLook(tune.copy(contrast = it)) }
-        line("Grain", tune.grain, 0f) { onLook(tune.copy(grain = it)) }
-        line("Vignette", tune.vignette, 0f) { onLook(tune.copy(vignette = it)) }
-        line("Leaks", tune.leaks, 0f) { onChange(tune.copy(leaks = it)) }
+        line("Ciepło", tune.warmth, -1f) { onLook(tune.copy(warmth = it)) }
+        line("Kontrast", tune.contrast, -1f) { onLook(tune.copy(contrast = it)) }
+        line("Ziarno", tune.grain, 0f) { onLook(tune.copy(grain = it)) }
+        line("Winieta", tune.vignette, 0f) { onLook(tune.copy(vignette = it)) }
+        line("Przecieki", tune.leaks, 0f) { onChange(tune.copy(leaks = it)) }
         OutlinedTextField(tune.caption, { onChange(tune.copy(caption = it.take(28))) },
-            label = { Text("Polaroid caption") }, singleLine = true)
+            label = { Text("Podpis na ramce") }, singleLine = true)
     }
 }

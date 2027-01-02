@@ -63,7 +63,7 @@ private fun label(context: Context, shot: Shot): String = captions(context).getS
         ?.let { SimpleDateFormat("yyyy.MM.dd HH:mm", Locale.US).format(Date(it)) } ?: ""
 
 @Composable
-private fun Photo(uri: Uri, size: Int, version: Int, scale: ContentScale, modifier: Modifier) {
+fun Photo(uri: Uri, size: Int, version: Int, scale: ContentScale, modifier: Modifier) {
     val context = LocalContext.current
     val image by produceState<ImageBitmap?>(null, uri, version) {
         value = withContext(Dispatchers.IO) {
@@ -75,7 +75,7 @@ private fun Photo(uri: Uri, size: Int, version: Int, scale: ContentScale, modifi
             }.getOrNull()
         }
     }
-    Box(modifier) { image?.let { Image(it, "Photo", Modifier.fillMaxSize(), contentScale = scale) } }
+    Box(modifier) { image?.let { Image(it, "Zdjęcie", Modifier.fillMaxSize(), contentScale = scale) } }
 }
 
 /** A sagging rope with up to three prints pegged to it. */
@@ -127,6 +127,8 @@ fun Gallery(onDeleted: (Uri) -> Unit, onClose: () -> Unit) {
     var sure by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf<String?>(null) }
     var version by remember { mutableIntStateOf(0) }
+    var shelf by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(false) }
     var flipped by remember { mutableStateOf(false) }
     var pins by remember { mutableIntStateOf(0) }
     val hung = remember(list, pins) { list.sortedByDescending { isPinned(context, it.uri) } }
@@ -136,34 +138,36 @@ fun Gallery(onDeleted: (Uri) -> Unit, onClose: () -> Unit) {
         val shown = open
         Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically) {
-            Chip("‹ Back", false) { if (shown != null) open = null else onClose() }
-            if (shown == null) Text("${list.size} photos", color = Color(0xFFC9AE84))
+            Chip("‹ Wróć", false) { if (shown != null) open = null else onClose() }
+            if (shown == null) Text("${list.size} odbitek", color = Color(0xFFC9AE84))
+            if (shown == null) Chip("📔 Albumy", false) { shelf = true }
             else {
-                Chip("✎ Caption", false) { draft = captions(context).getString(shown.name, "") }
-                Chip("Share", false) {
+                Chip("✎ Podpisz", false) { draft = captions(context).getString(shown.name, "") }
+                Chip("Udostępnij", false) {
                     val send = Intent(Intent.ACTION_SEND).setType("image/jpeg").putExtra(Intent.EXTRA_STREAM, shown.uri)
                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     send.clipData = android.content.ClipData.newRawUri("", shown.uri)
-                    context.startActivity(Intent.createChooser(send, "Share photo"))
+                    context.startActivity(Intent.createChooser(send, "Udostępnij zdjęcie"))
                 }
-                Chip(if (sure) "Confirm" else "Delete", sure) {
+                Chip(if (sure) "Na pewno" else "Usuń", sure) {
                     if (!sure) sure = true else {
                         if (runCatching { context.contentResolver.delete(shown.uri, null, null) }.getOrDefault(0) > 0) {
                             onDeleted(shown.uri)
                             list = list - shown
                             open = null
-                        } else Toast.makeText(context, "Could not delete", Toast.LENGTH_SHORT).show()
+                        } else Toast.makeText(context, "Nie udało się usunąć", Toast.LENGTH_SHORT).show()
                         sure = false
                     }
                 }
             }
         }
         if (shown != null) {
-            Photo(shown.uri, 2048, version, ContentScale.Fit, Modifier.fillMaxWidth().weight(1f).clickable { flipped = true })
+            Photo(shown.uri, 2048, version, ContentScale.Fit, Modifier.fillMaxWidth().weight(1f).clickable { flipped = true }.loupe())
             Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                 val pinned = pins >= 0 && isPinned(context, shown.uri)
-                Chip(if (pinned) "📌 Unpin" else "📌 Pin", pinned) { togglePin(context, shown.uri); pins++ }
-                Chip("↻ Back side", false) { flipped = true }
+                Chip(if (pinned) "📌 Odepnij" else "📌 Przypnij", pinned) { togglePin(context, shown.uri); pins++ }
+                Chip("↻ Na odwrocie", false) { flipped = true }
+                Chip("📔 Do albumu", false) { adding = true }
             }
         } else LazyColumn(Modifier.fillMaxSize()) {
             items(hung.chunked(3)) { row -> Line(row) { open = it; sure = false } }
@@ -171,7 +175,7 @@ fun Gallery(onDeleted: (Uri) -> Unit, onClose: () -> Unit) {
         val text = draft
         if (text != null && shown != null) AlertDialog(
             onDismissRequest = { draft = null },
-            title = { Text("Caption") },
+            title = { Text("Podpis") },
             text = { OutlinedTextField(text, { draft = it.take(28) }, singleLine = true) },
             confirmButton = {
                 TextButton(onClick = {
@@ -182,13 +186,15 @@ fun Gallery(onDeleted: (Uri) -> Unit, onClose: () -> Unit) {
                     scope.launch {
                         val done = withContext(Dispatchers.IO) { runCatching { recaption(context, shown.uri, shown.name, text) } }
                         version++
-                        if (done.isFailure) Toast.makeText(context, "Could not change the photo", Toast.LENGTH_SHORT).show()
+                        if (done.isFailure) Toast.makeText(context, "Nie udało się zmienić zdjęcia", Toast.LENGTH_SHORT).show()
                     }
-                }) { Text("Save") }
+                }) { Text("Zapisz") }
             },
-            dismissButton = { TextButton(onClick = { draft = null }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { draft = null }) { Text("Anuluj") } }
         )
     }
     val face = open
+    if (adding && face != null) AddToAlbum(face.uri) { adding = false }
+    if (shelf) AlbumScreen { shelf = false }
     if (flipped && face != null) PrintBack(face.uri) { flipped = false }
 }

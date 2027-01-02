@@ -68,6 +68,7 @@ import pl.retroshot.app.camera.savePhoto
 import pl.retroshot.app.camera.saveStyled
 import pl.retroshot.app.camera.saveStrip
 import pl.retroshot.app.camera.applyPreview
+import pl.retroshot.app.camera.HANDS
 import pl.retroshot.app.film.Film
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -110,14 +111,14 @@ fun CameraApp(activity: ComponentActivity) {
         Modifier.fillMaxSize().background(Color.Black).padding(32.dp),
         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("RetroShot needs the camera to show the preview.", color = Color.White, textAlign = TextAlign.Center)
+        Text("Aplikacja potrzebuje aparatu, żeby pokazać podgląd.", color = Color.White, textAlign = TextAlign.Center)
         Spacer(Modifier.height(20.dp))
-        Button(onClick = { ask.launch(Manifest.permission.CAMERA) }) { Text("Allow camera") }
+        Button(onClick = { ask.launch(Manifest.permission.CAMERA) }) { Text("Zezwól na aparat") }
         TextButton(onClick = {
             activity.startActivity(
                 Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", activity.packageName, null))
             )
-        }) { Text("Open settings") }
+        }) { Text("Otwórz ustawienia") }
     }
 }
 
@@ -138,7 +139,8 @@ private fun CameraScreen(activity: ComponentActivity) {
     var smart by remember { mutableStateOf(true) }
     var manualEv by remember { mutableFloatStateOf(0f) }
     val prefs = remember { activity.getSharedPreferences("settings", 0) }
-    var look by remember { mutableStateOf(Look.entries.getOrElse(prefs.getInt("look", Look.RETRO.ordinal)) { Look.NONE }) }
+    var look by remember { mutableStateOf(Look.entries.find { it.name == activity.intent.getStringExtra("look") }
+        ?: Look.entries.getOrElse(prefs.getInt("look", Look.RETRO.ordinal)) { Look.NONE }) }
     var frame by remember { mutableStateOf(Frame.entries.getOrElse(prefs.getInt("frame", 0)) { Frame.ROUNDED }) }
     var twice by remember { mutableStateOf(false) }
     var first by remember { mutableStateOf<Uri?>(null) }
@@ -147,6 +149,10 @@ private fun CameraScreen(activity: ComponentActivity) {
     if (body != null) SideEffect { currentBody = body }
     var polaroid by remember { mutableStateOf(prefs.getBoolean("polaroid", true)) }
     remember { soundsOn = prefs.getBoolean("sounds", true) }
+    remember { saving = prefs.getBoolean("saving", false) }
+    var hand by remember { mutableIntStateOf(prefs.getInt("hand", 0).coerceIn(0, HANDS.lastIndex)) }
+    var worn by remember { mutableStateOf(prefs.getBoolean("worn", false)) }
+    var tutorial by remember { mutableStateOf(!prefs.getBoolean("tutorial", false)) }
     var shots by remember { mutableIntStateOf(prefs.getInt("shots", 0)) }
     var timer by remember { mutableIntStateOf(prefs.getInt("timer", 0)) }
     var countdown by remember { mutableIntStateOf(0) }
@@ -211,7 +217,7 @@ private fun CameraScreen(activity: ComponentActivity) {
             }
             lastPhoto = copy ?: source
             busy = false
-            if (copy == null) Toast.makeText(activity, "Could not apply the effects", Toast.LENGTH_LONG).show()
+            if (copy == null) Toast.makeText(activity, "Nie udało się nałożyć efektów", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -237,7 +243,7 @@ private fun CameraScreen(activity: ComponentActivity) {
         camera.savePhoto(activity,
             done = { prefs.edit().putInt("shots", ++shots).apply(); waiting.resume(it) },
             failed = {
-                Toast.makeText(activity, "Not saved: $it", Toast.LENGTH_LONG).show()
+                Toast.makeText(activity, "Nie zapisało się: $it", Toast.LENGTH_LONG).show()
                 waiting.resume(null)
             })
     }
@@ -284,12 +290,12 @@ private fun CameraScreen(activity: ComponentActivity) {
                 }
                 lastPhoto = strip ?: shot
                 busy = false
-                if (strip == null) Toast.makeText(activity, "Could not make the strip", Toast.LENGTH_LONG).show()
+                if (strip == null) Toast.makeText(activity, "Pasek z fotobudki się nie udał", Toast.LENGTH_LONG).show()
             } else if (twice && earlier == null) {
                 first = shot
                 lastPhoto = shot
                 busy = false
-                Toast.makeText(activity, "Now take the second shot", Toast.LENGTH_SHORT).show()
+                Toast.makeText(activity, "Teraz drugie ujęcie na tę samą klatkę", Toast.LENGTH_SHORT).show()
             } else {
                 first = null
                 print = polaroid && bodyFor(look) != null
@@ -399,16 +405,16 @@ private fun CameraScreen(activity: ComponentActivity) {
     report?.let { text ->
         AlertDialog(
             onDismissRequest = { report = null },
-            title = { Text("Could not switch to 0.5×") },
-            text = { Text("The app sees these cameras:\n\n$text", fontSize = 13.sp) },
+            title = { Text("Szeroki kąt nie chce się włączyć") },
+            text = { Text("Aplikacja widzi te aparaty:\n\n$text", fontSize = 13.sp) },
             confirmButton = {
                 TextButton(onClick = {
                     (activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
                         .setPrimaryClip(ClipData.newPlainText("RetroShot", text))
                     report = null
-                }) { Text("Copy") }
+                }) { Text("Kopiuj") }
             },
-            dismissButton = { TextButton(onClick = { report = null }) { Text("Close") } }
+            dismissButton = { TextButton(onClick = { report = null }) { Text("Zamknij") } }
         )
     }
 
@@ -416,35 +422,48 @@ private fun CameraScreen(activity: ComponentActivity) {
         val key: @Composable (String, Boolean, Boolean, () -> Unit) -> Unit = { label, on, enabled, action ->
             if (retro) RetroKey(label, on, enabled, action) else Chip(label, on, enabled, action)
         }
-        key("＋ Import", false, !busy) {
+        key("＋ Importuj", false, !busy) {
             picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }
         key(frame.label, frame != Frame.NONE, true) { frame = Frame.entries[(frame.ordinal + 1) % Frame.entries.size] }
-        key(if (!twice) "Double" else if (first == null) "Double 1/2" else "Double 2/2", twice, true) {
+        key(if (!twice) "Podwójna" else if (first == null) "Podwójna 1/2" else "Podwójna 2/2", twice, true) {
             twice = !twice
             first = null
         }
-        key("Tune", tune.leaks > 0f || tune.caption.isNotBlank(), true) { tuning = true }
-        key("Booth", booth, true) {
+        key("Dostrój", tune.leaks > 0f || tune.caption.isNotBlank(), true) { tuning = true }
+        key("Fotobudka", booth, true) {
             booth = !booth
             twice = false
             first = null
         }
         if (retro) {
-            key("Print", polaroid, true) {
+            key("Odbitka", polaroid, true) {
                 polaroid = !polaroid
                 prefs.edit().putBoolean("polaroid", polaroid).apply()
             }
-            key("Sounds", soundsOn, true) {
+            key("Dźwięki", soundsOn, true) {
                 soundsOn = !soundsOn
                 prefs.edit().putBoolean("sounds", soundsOn).apply()
             }
         }
-        key("Share", false, lastPhoto != null) {
+        key("Oszczędzaj", saving, true) {
+            saving = !saving
+            prefs.edit().putBoolean("saving", saving).apply()
+        }
+        key("Pismo: ${HANDS[hand].first}", false, true) {
+            hand = (hand + 1) % HANDS.size
+            prefs.edit().putInt("hand", hand).apply()
+        }
+        key("Zniszczone", worn, true) {
+            worn = !worn
+            prefs.edit().putBoolean("worn", worn).apply()
+        }
+        key("Samouczek", false, true) { tutorial = true; menu = false }
+        key("Udostępnij", false, lastPhoto != null) {
             val send = Intent(Intent.ACTION_SEND).setType("image/jpeg").putExtra(Intent.EXTRA_STREAM, lastPhoto)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             send.clipData = android.content.ClipData.newRawUri("", lastPhoto)
-            activity.startActivity(Intent.createChooser(send, "Share photo"))
+            activity.startActivity(Intent.createChooser(send, "Udostępnij zdjęcie"))
         }
     }
     Box(Modifier.fillMaxSize()) {
@@ -469,9 +488,9 @@ private fun CameraScreen(activity: ComponentActivity) {
                 ImageCapture.FLASH_MODE_AUTO -> "⚡ Auto"
                 else -> "⚡ Off"
             }, flash != ImageCapture.FLASH_MODE_OFF, !front) { flash = (flash + 1) % 3 }
-            Chip(if (timer == 0) "⏱ Off" else "⏱ ${timer}s", timer != 0) { timer = when (timer) { 0 -> 3; 3 -> 10; else -> 0 } }
-            Chip(listOf("Grid", "Thirds", "Golden")[grid], grid != 0) { grid = (grid + 1) % 3 }
-            Chip("Date", stamp || retro, !retro) { stamp = !stamp }
+            Chip(if (timer == 0) "⏱ Wył." else "⏱ ${timer}s", timer != 0) { timer = when (timer) { 0 -> 3; 3 -> 10; else -> 0 } }
+            Chip(listOf("Siatka", "Trójpodział", "Golden")[grid], grid != 0) { grid = (grid + 1) % 3 }
+            Chip("Data", stamp || retro, !retro) { stamp = !stamp }
         }
         Box((if (retro) Modifier.weight(1f, fill = false).align(Alignment.CenterHorizontally)
             .padding(horizontal = 12.dp, vertical = 8.dp).viewfinder() else Modifier.fillMaxWidth()).aspectRatio(3f / 4f)) {
@@ -576,7 +595,7 @@ private fun CameraScreen(activity: ComponentActivity) {
             RetroLensRow(presets.map { zoomLabel(if (it == active) zoom else it).removeSuffix("×") to (it == active) },
                 { zoomTo(presets[it]) }, look.label, body?.accent ?: Color(0xFFE0A526)) { showLooks = true }
         } else Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.Center) {
-            Chip("Filter: ${if (look == Look.CUSTOM) tune.name else look.label}  ▾", false) { showLooks = true }
+            Chip("Film: ${if (look == Look.CUSTOM) tune.name else look.label}  ▾", false) { showLooks = true }
         }
         if (retro) RetroTransport(shots, busy)
         if (retro) RetroShutterRow(thumbnail, busy, onGallery = { gallery = true }, onShoot = ::press,
@@ -587,20 +606,20 @@ private fun CameraScreen(activity: ComponentActivity) {
         ) {
             Box(
                 Modifier.size(56.dp).clip(CircleShape).border(1.dp, Color.DarkGray, CircleShape)
-                    .clickable(onClickLabel = "Gallery") { gallery = true }
+                    .clickable(onClickLabel = "Galeria") { gallery = true }
             ) {
-                thumbnail?.let { Image(it, "Last photo", Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                thumbnail?.let { Image(it, "Ostatnia odbitka", Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
             }
             Box(
                 Modifier.size(78.dp).scale(shutterScale).border(3.dp, Accent, CircleShape).padding(8.dp)
                     .clip(CircleShape).background(Color.White)
-                    .clickable(enabled = !busy, onClickLabel = "Take photo") {
+                    .clickable(enabled = !busy, onClickLabel = "Zrób zdjęcie") {
                         press()
                     }
             )
             Box(
                 Modifier.size(56.dp).clip(CircleShape).border(1.dp, Color.DarkGray, CircleShape)
-                    .clickable(onClickLabel = "Switch camera") { switchSide() },
+                    .clickable(onClickLabel = "Obróć aparat") { switchSide() },
                 contentAlignment = Alignment.Center
             ) { Text("⟲", color = Color.White, fontSize = 26.sp) }
         }
@@ -617,8 +636,8 @@ private fun CameraScreen(activity: ComponentActivity) {
         },
         onClose = { menu = false }, modifier = Modifier.align(Alignment.BottomCenter),
         scales = {
-            RetroScale("FILM STRENGTH ${Math.round(strength * 100)}%", strength, 0f..1f) { strength = it }
-            if (!smart) RetroScale(String.format(Locale.US, "EXPOSURE %+.1f", manualEv), manualEv, -2f..2f) {
+            RetroScale("MOC FILMU ${Math.round(strength * 100)}%", strength, 0f..1f) { strength = it }
+            if (!smart) RetroScale(String.format(Locale.US, "NAŚWIETLENIE %+.1f", manualEv), manualEv, -2f..2f) {
                 manualEv = it; setExposure(it)
             }
         }) { keys() }
@@ -629,6 +648,7 @@ private fun CameraScreen(activity: ComponentActivity) {
         onBack = { lastPhoto?.let { backOf = it; print = false } }) { print = false }
     if (gallery) Gallery(onDeleted = { if (it == lastPhoto) lastPhoto = null }, onClose = { gallery = false })
     backOf?.let { PrintBack(it) { backOf = null } }
+    if (tutorial) Tutorial { tutorial = false; prefs.edit().putBoolean("tutorial", true).apply() }
     if (tuning) TunePanel(tune,
         onLook = { tune = it; look = Look.CUSTOM },
         onChange = { tune = it },

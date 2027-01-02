@@ -81,6 +81,9 @@ var currentBody by mutableStateOf(bodyFor(Look.RETRO)!!)
 
 var soundsOn by mutableStateOf(true)
 
+/** Battery saver: no animation that never stops. */
+var saving by mutableStateOf(false)
+
 /** Leather grain drawn once into a small tile and then only repeated. */
 private val leatherBrush by lazy {
     val tile = android.graphics.Bitmap.createBitmap(256, 256, android.graphics.Bitmap.Config.ARGB_8888)
@@ -248,7 +251,7 @@ fun RetroTop(shots: Int, menu: Boolean, onMenu: () -> Unit) {
             Engraved("RetroShot", 18)
             Engraved(currentBody.name, 8)
         }
-        Box(Modifier.border(1.dp, Ink, RoundedCornerShape(3.dp)).padding(horizontal = 7.dp)) { Engraved("9.0", 9, Red) }
+        Box(Modifier.border(1.dp, Ink, RoundedCornerShape(3.dp)).padding(horizontal = 7.dp)) { Engraved("9.2", 9, Red) }
         Box(Modifier.clip(RoundedCornerShape(5.dp)).background(Cream).border(2.dp, Ink, RoundedCornerShape(5.dp))
             .padding(horizontal = 10.dp)) {
             Box(Modifier.offset(y = drum.value.dp)) { Engraved("%02d".format(if (currentBody.name.startsWith("ONE-USE")) 27 - shots % 27 else shots % 37), 16) }
@@ -412,14 +415,14 @@ fun RetroDrawer(
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).chrome().padding(8.dp),
             horizontalArrangement = Arrangement.SpaceBetween) {
-            Dial("FLASH", when (flash) { 0 -> "A"; 1 -> "ON"; else -> "OFF" }, flash, flashEnabled, onFlash)
-            Dial("TIMER", "$timer", when (timer) { 0 -> 0; 3 -> 1; else -> 2 }, true, onTimer)
-            Dial("GRID", listOf("—", "1/3", "φ")[grid], grid, true, onGrid)
-            Dial("EXP", if (auto) "A" else "M", if (auto) 0 else 1, true, onAuto)
+            Dial("LAMPA", when (flash) { 0 -> "A"; 1 -> "ON"; else -> "NIE" }, flash, flashEnabled, onFlash)
+            Dial("SAMOWYZWALACZ", "$timer", when (timer) { 0 -> 0; 3 -> 1; else -> 2 }, true, onTimer)
+            Dial("SIATKA", listOf("—", "1/3", "φ")[grid], grid, true, onGrid)
+            Dial("NAŚW.", if (auto) "A" else "M", if (auto) 0 else 1, true, onAuto)
         }
         scales()
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { keys() }
-        RetroKey("Close", false, true, onClose)
+        RetroKey("Zamknij", false, true, onClose)
     }
 }
 
@@ -462,13 +465,13 @@ fun DevelopingPrint(image: ImageBitmap, modifier: Modifier, pinned: Boolean, onP
         .background(Cream).tap(true, onDone).padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(200.dp, 240.dp).background(Ink)) {
-            Image(image, "New print", Modifier.fillMaxSize().alpha(time),
+            Image(image, "Nowe zdjęcie", Modifier.fillMaxSize().alpha(time),
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop)
         }
-        Box(Modifier.height(30.dp), contentAlignment = Alignment.Center) { Engraved(if (time < 1f) "SHAKE IT" else "", 10) }
+        Box(Modifier.height(30.dp), contentAlignment = Alignment.Center) { Engraved(if (time < 1f) "POTRZĄŚNIJ" else "", 10) }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            RetroKey(if (pinned) "Pinned" else "Pin", pinned, true, onPin)
-            RetroKey("Back", false, true, onBack)
+            RetroKey(if (pinned) "Przypięte" else "Przypnij", pinned, true, onPin)
+            RetroKey("Tył", false, true, onBack)
         }
     }
 }
@@ -561,9 +564,9 @@ fun RetroShutterRow(
         // last photo as a print tucked into a holder
         Box(Modifier.pop(thumbnail ?: Unit).size(58.dp).rotate(-4f).raised(1.dp, 4.dp, Color(0xFFA89F8A)).background(Cream).padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 11.dp)
             .background(Ink).tap(true, onGallery)) {
-            thumbnail?.let { Image(it, "Last photo", Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop) }
+            thumbnail?.let { Image(it, "Ostatnia odbitka", Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop) }
         }
-        Box(Modifier.size(92.dp).clickable(touch, indication = null, enabled = !busy, onClickLabel = "Take photo") {
+        Box(Modifier.size(92.dp).clickable(touch, indication = null, enabled = !busy, onClickLabel = "Zrób zdjęcie") {
             view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             onShoot()
         }) {
@@ -646,12 +649,20 @@ fun RetroIris(busy: Boolean, modifier: Modifier = Modifier) {
 fun RetroTransport(shots: Int, busy: Boolean) {
     val wound by animateFloatAsState(shots.toFloat(), tween(700), label = "film")
     val kick by animateFloatAsState(if (busy) 1f else 0f, spring(dampingRatio = 0.25f, stiffness = 200f), label = "kick")
-    val idle = rememberInfiniteTransition(label = "idle")
-    val sway by idle.animateFloat(-1f, 1f, infiniteRepeatable(tween(1400), RepeatMode.Reverse), label = "sway")
-    val tick by idle.animateFloat(0f, 360f, infiniteRepeatable(tween(9000, easing = LinearEasing)), label = "tick")
+    var swayState: State<Float>? = null
+    var tickState: State<Float>? = null
+    if (!saving) {
+    val idle = rememberInfiniteTransition(label = "idle2")
+    val sway = idle.animateFloat(-1f, 1f, infiniteRepeatable(tween(1400), RepeatMode.Reverse), label = "sway")
+    val tick = idle.animateFloat(0f, 360f, infiniteRepeatable(tween(9000, easing = LinearEasing)), label = "tick")
+    swayState = sway
+    tickState = tick
+    }
     Canvas(Modifier.entrance(1, 120).fillMaxWidth().padding(horizontal = 14.dp).height(34.dp)) {
         val h = size.height
         val r = h * 0.46f
+        val sway = swayState?.value ?: 0f
+        val tick = tickState?.value ?: 0f
 
         fun gear(x: Float, angle: Float, radius: Float) {
             val c = Offset(x, h / 2)

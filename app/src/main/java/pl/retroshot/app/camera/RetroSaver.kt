@@ -55,6 +55,7 @@ fun saveStyled(context: Context, source: Uri, look: Look, strength: Float, stamp
     drawFrame(styled, frame)
     if (frame == Frame.POLAROID && tune.caption.isNotBlank()) drawCaption(context, styled, tune.caption, stamp)
     if (stamp) drawDate(styled)
+    if (context.getSharedPreferences("settings", 0).getBoolean("worn", false)) wear(styled)
     val polaroid = frame == Frame.POLAROID
     val tag = if (polaroid) (if (stamp) "PD_" else "P_") + look.name else look.name
     return store(context, styled, tag, if (polaroid) tune.caption else "")
@@ -192,7 +193,7 @@ private fun drawCaption(context: Context, bitmap: Bitmap, caption: String, dated
     val short = minOf(bitmap.width, bitmap.height).toFloat()
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFF2B2B33.toInt()
-        typeface = Typeface.createFromAsset(context.assets, "fonts/caveat.ttf")
+        typeface = hand(context)
         textSize = short * .065f
     }
     val room = bitmap.width - short * (if (dated) .42f else .16f)
@@ -201,3 +202,37 @@ private fun drawCaption(context: Context, bitmap: Bitmap, caption: String, dated
     Canvas(bitmap).drawText(caption, short * .08f, bitmap.height - short * .065f, paint)
 }
 
+
+/** Caption handwriting: the app's own font or one of the system's. */
+val HANDS = listOf("Caveat" to null, "Ozdobne" to "cursive", "Książkowe" to "serif", "Maszynowe" to "monospace")
+
+private fun hand(context: Context): Typeface {
+    val name = HANDS.getOrNull(context.getSharedPreferences("settings", 0).getInt("hand", 0))?.second
+    return if (name == null) Typeface.createFromAsset(context.assets, "fonts/caveat.ttf") else Typeface.create(name, Typeface.NORMAL)
+}
+
+/** A print that has lived a little: creases, rubbed edges and one bent corner. */
+private fun wear(bitmap: Bitmap) {
+    val canvas = Canvas(bitmap)
+    val w = bitmap.width.toFloat()
+    val h = bitmap.height.toFloat()
+    val short = minOf(w, h)
+    val line = Paint(Paint.ANTI_ALIAS_FLAG)
+    repeat(140) {
+        line.color = 0x55FFFFFF
+        line.strokeWidth = short * .0012f
+        var x = Random.nextFloat() * w
+        var y = Random.nextFloat() * h
+        // most of the rubbing is along the edges
+        if (it > 30) if (Random.nextBoolean()) x = if (Random.nextBoolean()) Random.nextFloat() * short * .02f else w - Random.nextFloat() * short * .02f
+            else y = if (Random.nextBoolean()) Random.nextFloat() * short * .02f else h - Random.nextFloat() * short * .02f
+        canvas.drawLine(x, y, x + (Random.nextFloat() - .5f) * short * .05f, y + (Random.nextFloat() - .5f) * short * .05f, line)
+    }
+    val bend = short * .11f
+    val corner = Path().apply { moveTo(w - bend, 0f); lineTo(w, bend); lineTo(w - bend, bend); close() }
+    canvas.drawPath(Path().apply { moveTo(w - bend, 0f); lineTo(w, 0f); lineTo(w, bend); close() }, Paint().apply { color = 0xFF15100C.toInt() })
+    canvas.drawPath(corner, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFE4DAC4.toInt()
+        setShadowLayer(short * .015f, -short * .006f, short * .006f, 0x88000000.toInt())
+    })
+}
