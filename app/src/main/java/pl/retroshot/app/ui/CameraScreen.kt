@@ -140,7 +140,11 @@ private fun CameraScreen(activity: ComponentActivity) {
     var frame by remember { mutableStateOf(Frame.entries.getOrElse(prefs.getInt("frame", 0)) { Frame.ROUNDED }) }
     var twice by remember { mutableStateOf(false) }
     var first by remember { mutableStateOf<Uri?>(null) }
-    val retro = look == Look.RETRO
+    val body = bodyFor(look)
+    val retro = body != null
+    if (body != null) SideEffect { currentBody = body }
+    var polaroid by remember { mutableStateOf(prefs.getBoolean("polaroid", true)) }
+    remember { soundsOn = prefs.getBoolean("sounds", true) }
     var shots by remember { mutableIntStateOf(prefs.getInt("shots", 0)) }
     var timer by remember { mutableIntStateOf(prefs.getInt("timer", 0)) }
     var countdown by remember { mutableIntStateOf(0) }
@@ -246,9 +250,9 @@ private fun CameraScreen(activity: ComponentActivity) {
                     shutterFlash.snapTo(0.8f)
                     shutterFlash.animateTo(0f, tween(250))
                 }
-                if (look == Look.RETRO) click.play(android.media.MediaActionSound.SHUTTER_CLICK)
+                if (soundsOn && bodyFor(look) != null) click.play(android.media.MediaActionSound.SHUTTER_CLICK)
                 shots += shoot() ?: break
-                if (look == Look.RETRO) playWind()
+                if (bodyFor(look) != null) playWind()
             }
             val shot = shots.lastOrNull()
             val earlier = first
@@ -270,7 +274,7 @@ private fun CameraScreen(activity: ComponentActivity) {
                 Toast.makeText(activity, "Now take the second shot", Toast.LENGTH_SHORT).show()
             } else {
                 first = null
-                print = look == Look.RETRO
+                print = polaroid && bodyFor(look) != null
                 develop(shot, earlier)
             }
         }
@@ -408,6 +412,17 @@ private fun CameraScreen(activity: ComponentActivity) {
             twice = false
             first = null
         }
+        if (retro) {
+            key("Print", polaroid, true) {
+                polaroid = !polaroid
+                prefs.edit().putBoolean("polaroid", polaroid).apply()
+            }
+            key("Sounds", soundsOn, true) {
+                soundsOn = !soundsOn
+                prefs.edit().putBoolean("sounds", soundsOn).apply()
+            }
+            if (look != Look.RETRO) key("Date", stamp, true) { stamp = !stamp }
+        }
         key("Share", false, lastPhoto != null) {
             val send = Intent(Intent.ACTION_SEND).setType("image/jpeg").putExtra(Intent.EXTRA_STREAM, lastPhoto)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -460,7 +475,7 @@ private fun CameraScreen(activity: ComponentActivity) {
                 },
                 modifier = Modifier.fillMaxSize()
             )
-            if (retro) Canvas(Modifier.fillMaxSize()) {
+            if (look == Look.RETRO) Canvas(Modifier.fillMaxSize()) {
                 drawRect(Brush.radialGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.7f * strength),
                     center = center, radius = size.height * 0.65f))
                 drawRect(Brush.horizontalGradient(0f to Color(0xFFFF5A1E).copy(alpha = 0.4f * strength), 0.3f to Color.Transparent))
@@ -541,7 +556,7 @@ private fun CameraScreen(activity: ComponentActivity) {
             val zoom = ratio * base()
             val active = presets.lastOrNull { zoom >= it - 0.05f } ?: presets.first()
             RetroLensRow(presets.map { zoomLabel(if (it == active) zoom else it).removeSuffix("×") to (it == active) },
-                { zoomTo(presets[it]) }, look.label, Color(0xFFE0A526)) { showLooks = true }
+                { zoomTo(presets[it]) }, look.label, body?.accent ?: Color(0xFFE0A526)) { showLooks = true }
         } else Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.Center) {
             Chip("Filter: ${if (look == Look.CUSTOM) tune.name else look.label}  ▾", false) { showLooks = true }
         }

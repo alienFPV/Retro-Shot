@@ -44,11 +44,33 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.random.Random
+import pl.retroshot.app.film.Look
 
 private val Ink = Color(0xFF23211E)
 private val Cream = Color(0xFFE9E1CD)
 private val Red = Color(0xFFB3261E)
 private val steel = listOf(Color(0xFFF1EEE6), Color(0xFFB9B6AE), Color(0xFFE2DFD7), Color(0xFF8E8B84), Color(0xFFCFCCC4))
+
+/** Camera bodies for the best looks, modelled on classic camera types (no brands or logos). */
+class Body(val name: String, val cover: Color, val metal: List<Color>, val accent: Color, val wood: Boolean = false, val corner: Int = 12)
+
+fun bodyFor(look: Look): Body? = when (look) {
+    Look.RETRO -> Body("70s SLR", Color(0xFF1C1A18), steel, Color(0xFFE0A526))
+    Look.NOIR -> Body("RANGEFINDER", Color(0xFF0C0C0C),
+        listOf(Color(0xFFFFFFFF), Color(0xFFBFC2C4), Color(0xFFE8EAEB), Color(0xFF85898C), Color(0xFFD5D8DA)), Color(0xFFD9D9D9), corner = 24)
+    Look.GOLDEN -> Body("COMPACT", Color(0xFF5A3119),
+        listOf(Color(0xFFFFF0C2), Color(0xFFC9A24E), Color(0xFFF0D68C), Color(0xFF8F6D27), Color(0xFFD9B968)), Color(0xFFE8B84A), corner = 18)
+    Look.SEPIA -> Body("BOX CAMERA", Color(0xFF6B4226),
+        listOf(Color(0xFFEBD3A0), Color(0xFFA97F3C), Color(0xFFD4B06A), Color(0xFF6E4F20), Color(0xFFB8934F)), Color(0xFFC9975A), wood = true, corner = 4)
+    Look.FADE -> Body("INSTANT", Color(0xFF3F4A48),
+        listOf(Color(0xFFFFFCF3), Color(0xFFDDD6C5), Color(0xFFF6F1E4), Color(0xFFB4AC99), Color(0xFFE9E3D3)), Color(0xFF7FB7B0), corner = 30)
+    else -> null
+}
+
+/** The body on screen; read only while drawing. */
+var currentBody by mutableStateOf(bodyFor(Look.RETRO)!!)
+
+var soundsOn by mutableStateOf(true)
 
 /** Leather grain drawn once into a small tile and then only repeated. */
 private val leatherBrush by lazy {
@@ -56,22 +78,34 @@ private val leatherBrush by lazy {
     val canvas = android.graphics.Canvas(tile)
     val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
     val random = Random(7)
-    canvas.drawColor(0xFF1C1A18.toInt())
     for (i in 0 until 1400) {
-        paint.color = (if (i % 2 == 0) 0xFF070606 else 0xFF383430).toInt()
+        paint.color = if (i % 2 == 0) 0x99000000.toInt() else 0x30FFFFFF
         canvas.drawCircle(random.nextFloat() * 256f, random.nextFloat() * 256f, if (i % 2 == 0) 2.5f else 1.5f, paint)
     }
     ShaderBrush(ImageShader(tile.asImageBitmap(), TileMode.Repeated, TileMode.Repeated))
 }
 
-fun Modifier.leather() = drawBehind { drawRect(leatherBrush) }
+fun Modifier.leather() = drawBehind {
+    val body = currentBody
+    drawRect(body.cover)
+    if (body.wood) {
+        // wood grain
+        val random = Random(11)
+        var x = 0f
+        while (x < size.width) {
+            drawLine(Color.Black.copy(alpha = 0.1f + random.nextFloat() * 0.25f), Offset(x, 0f),
+                Offset(x + random.nextFloat() * 30f - 15f, size.height), 1f + random.nextFloat() * 5f)
+            x += 6f + random.nextFloat() * 16f
+        }
+    } else drawRect(leatherBrush)
+}
 
 /** Brushed chrome plate. */
 private fun Modifier.chrome() = drawWithCache {
     val random = Random(3)
     val lines = List((size.height / 3f).toInt()) { it * 3f to random.nextFloat() * 0.18f }
     onDrawBehind {
-        drawRect(Brush.verticalGradient(steel))
+        drawRect(Brush.verticalGradient(currentBody.metal))
         for ((y, a) in lines) drawLine(Color.White.copy(alpha = a), Offset(0f, y), Offset(size.width, y), 1f)
         drawLine(Color.Black.copy(alpha = 0.6f), Offset(0f, size.height - 1f), Offset(size.width, size.height - 1f), 3f)
     }
@@ -150,6 +184,7 @@ private fun Modifier.tap(enabled: Boolean = true, action: () -> Unit): Modifier 
     val view = LocalView.current
     Modifier.clickable(enabled = enabled) {
         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        playClick()
         action()
     }
 }
@@ -182,7 +217,7 @@ fun RetroTop(shots: Int, menu: Boolean, onMenu: () -> Unit) {
     val drum = remember { Animatable(0f) }
     LaunchedEffect(shots) { drum.snapTo(-18f); drum.animateTo(0f, tween(450)) }
     Row(Modifier.entrance(-1).fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 8.dp)
-        .raised(12.dp, 5.dp).clip(RoundedCornerShape(12.dp)).chrome().bevel(12.dp).drawBehind {
+        .raised(currentBody.corner.dp, 5.dp).clip(RoundedCornerShape(currentBody.corner.dp)).chrome().bevel(currentBody.corner.dp).drawBehind {
             // strap lugs on both sides
             for (x in listOf(16.dp.toPx(), size.width - 16.dp.toPx())) {
                 val c = Offset(x, center.y)
@@ -192,8 +227,11 @@ fun RetroTop(shots: Int, menu: Boolean, onMenu: () -> Unit) {
             }
         }.padding(horizontal = 32.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically) {
-        Engraved("RetroShot", 18)
-        Box(Modifier.border(1.dp, Ink, RoundedCornerShape(3.dp)).padding(horizontal = 7.dp)) { Engraved("8.2", 9, Red) }
+        Column {
+            Engraved("RetroShot", 18)
+            Engraved(currentBody.name, 8)
+        }
+        Box(Modifier.border(1.dp, Ink, RoundedCornerShape(3.dp)).padding(horizontal = 7.dp)) { Engraved("8.3", 9, Red) }
         Box(Modifier.clip(RoundedCornerShape(5.dp)).background(Cream).border(2.dp, Ink, RoundedCornerShape(5.dp))
             .padding(horizontal = 10.dp)) {
             Box(Modifier.offset(y = drum.value.dp)) { Engraved("%02d".format(shots % 37), 16) }
@@ -278,33 +316,74 @@ fun RetroDrawer(
     }
 }
 
-/** The new print slides up and slowly develops. */
+/** The new print slides out and develops; shaking the phone speeds it up. */
 @Composable
 fun DevelopingPrint(image: ImageBitmap, modifier: Modifier, onDone: () -> Unit) {
-    val time = remember(image) { Animatable(0f) }
-    LaunchedEffect(image) { time.animateTo(1f, tween(3200)); onDone() }
-    Box(modifier.offset(y = (300 * (1f - (time.value * 4f).coerceAtMost(1f))).dp).rotate(3f).shadow(12.dp)
-        .background(Cream).tap(true, onDone).padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 38.dp)) {
+    var time by remember(image) { mutableFloatStateOf(0f) }
+    var out by remember(image) { mutableFloatStateOf(0f) }
+    var shaken by remember { mutableStateOf(0L) }
+    val context = LocalView.current.context
+    DisposableEffect(Unit) {
+        val manager = context.getSystemService(android.content.Context.SENSOR_SERVICE) as android.hardware.SensorManager
+        val listener = object : android.hardware.SensorEventListener {
+            override fun onSensorChanged(event: android.hardware.SensorEvent) {
+                val (x, y, z) = event.values
+                if (x * x + y * y + z * z > 220f) shaken = android.os.SystemClock.uptimeMillis()
+            }
+            override fun onAccuracyChanged(sensor: android.hardware.Sensor?, accuracy: Int) {}
+        }
+        manager.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER)?.let {
+            manager.registerListener(listener, it, android.hardware.SensorManager.SENSOR_DELAY_GAME)
+        }
+        onDispose { manager.unregisterListener(listener) }
+    }
+    val done by rememberUpdatedState(onDone)
+    LaunchedEffect(image) {
+        var last = withFrameMillis { it }
+        while (time < 1f) {
+            val now = withFrameMillis { it }
+            val step = (now - last).toFloat()
+            last = now
+            out = (out + step / 900f).coerceAtMost(1f)
+            val fast = android.os.SystemClock.uptimeMillis() - shaken < 400
+            time = (time + step / if (fast) 1500f else 7000f).coerceAtMost(1f)
+        }
+        kotlinx.coroutines.delay(1500)
+        done()
+    }
+    Column(modifier.offset(y = (500 * (1f - out)).dp).rotate(3f).shadow(12.dp)
+        .background(Cream).tap(true, onDone).padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(200.dp, 240.dp).background(Ink)) {
-            Image(image, "New print", Modifier.fillMaxSize().alpha(time.value),
+            Image(image, "New print", Modifier.fillMaxSize().alpha(time),
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop)
         }
+        Box(Modifier.height(30.dp), contentAlignment = Alignment.Center) { Engraved(if (time < 1f) "SHAKE IT" else "", 10) }
+    }
+}
+
+private fun playSamples(data: ShortArray, millis: Long) {
+    if (!soundsOn) return
+    runCatching {
+        val track = android.media.AudioTrack(android.media.AudioManager.STREAM_MUSIC, 22050,
+            android.media.AudioFormat.CHANNEL_OUT_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT,
+            data.size * 2, android.media.AudioTrack.MODE_STATIC)
+        track.write(data, 0, data.size)
+        track.play()
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ track.release() }, millis)
     }
 }
 
 /** Film winding ratchet, generated in code. */
 fun playWind() {
-    runCatching {
-        val rate = 22050
-        val random = Random(1)
-        val data = ShortArray(rate / 2) { i -> if (i % 1100 < 90) random.nextInt(-9000, 9000).toShort() else 0 }
-        val track = android.media.AudioTrack(android.media.AudioManager.STREAM_MUSIC, rate,
-            android.media.AudioFormat.CHANNEL_OUT_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT,
-            data.size * 2, android.media.AudioTrack.MODE_STATIC)
-        track.write(data, 0, data.size)
-        track.play()
-        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ track.release() }, 900)
-    }
+    val random = Random(1)
+    playSamples(ShortArray(11025) { i -> if (i % 1100 < 90) random.nextInt(-9000, 9000).toShort() else 0 }, 900)
+}
+
+/** Dry click of a dial or key. */
+fun playClick() {
+    val random = Random(5)
+    playSamples(ShortArray(660) { i -> (random.nextInt(-7000, 7000) * (1f - i / 660f) * (1f - i / 660f)).toInt().toShort() }, 200)
 }
 
 /** Black viewfinder surround with four screws. */
@@ -346,6 +425,7 @@ fun RetroKey(label: String, on: Boolean, enabled: Boolean = true, onClick: () ->
         .background(Brush.verticalGradient(if (on) listOf(Color(0xFFCFC6AE), Cream) else listOf(Cream, Color(0xFFC4BBA3))))
         .bevel(8.dp).alpha(if (enabled) 1f else 0.4f).clickable(touch, indication = null, enabled = enabled) {
             view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            playClick()
             onClick()
         }.padding(horizontal = 12.dp, vertical = 8.dp)) {
         Engraved(label.uppercase(), 11, if (on) Red else Ink)
