@@ -5,6 +5,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -89,6 +91,33 @@ private fun Modifier.bevel(radius: Dp) = drawWithContent {
 }
 
 /** Shadow and side wall of a knob. Stays inside the canvas, so nothing gets cut off. */
+/** Parts fly into place when the camera opens: from above (-1) or from below (1). */
+private fun Modifier.entrance(from: Int, delay: Int = 0): Modifier = composed {
+    val time = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(delay.toLong())
+        time.animateTo(1f, spring(dampingRatio = 0.7f, stiffness = 250f))
+    }
+    Modifier.graphicsLayer {
+        translationY = from * (1f - time.value) * 60.dp.toPx()
+        alpha = time.value.coerceIn(0f, 1f)
+    }
+}
+
+/** A short springy jump every time the value changes. */
+private fun Modifier.pop(value: Any): Modifier = composed {
+    val size = remember { Animatable(1f) }
+    var last by remember { mutableStateOf(value) }
+    LaunchedEffect(value) {
+        if (value != last) {
+            last = value
+            size.snapTo(0.85f)
+        }
+        size.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = 500f))
+    }
+    Modifier.graphicsLayer { scaleX = size.value; scaleY = size.value }
+}
+
 private fun DrawScope.metalBase(radius: Float) {
     drawCircle(Color.Black.copy(alpha = 0.4f), radius * 0.91f, center + Offset(0f, radius * 0.09f))
     drawCircle(Brush.horizontalGradient(listOf(Color(0xFF47443F), Color(0xFFA5A29A), Color(0xFF34322E))),
@@ -146,7 +175,7 @@ private fun Dial(name: String, value: String, position: Int, enabled: Boolean = 
 fun RetroTop(shots: Int, menu: Boolean, onMenu: () -> Unit) {
     val drum = remember { Animatable(0f) }
     LaunchedEffect(shots) { drum.snapTo(-18f); drum.animateTo(0f, tween(450)) }
-    Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 8.dp)
+    Row(Modifier.entrance(-1).fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 8.dp)
         .raised(12.dp, 5.dp).clip(RoundedCornerShape(12.dp)).chrome().bevel(12.dp).drawBehind {
             // strap lugs on both sides
             for (x in listOf(16.dp.toPx(), size.width - 16.dp.toPx())) {
@@ -158,7 +187,7 @@ fun RetroTop(shots: Int, menu: Boolean, onMenu: () -> Unit) {
         }.padding(horizontal = 32.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically) {
         Engraved("RetroShot", 18)
-        Box(Modifier.border(1.dp, Ink, RoundedCornerShape(3.dp)).padding(horizontal = 7.dp)) { Engraved("8.0", 9, Red) }
+        Box(Modifier.border(1.dp, Ink, RoundedCornerShape(3.dp)).padding(horizontal = 7.dp)) { Engraved("8.1", 9, Red) }
         Box(Modifier.clip(RoundedCornerShape(5.dp)).background(Cream).border(2.dp, Ink, RoundedCornerShape(5.dp))
             .padding(horizontal = 10.dp)) {
             Box(Modifier.offset(y = drum.value.dp)) { Engraved("%02d".format(shots % 37), 16) }
@@ -192,16 +221,18 @@ fun RetroScale(label: String, value: Float, range: ClosedFloatingPointRange<Floa
 /** Zoom positions engraved on a lens ring, and the loaded film cassette. */
 @Composable
 fun RetroLensRow(zooms: List<Pair<String, Boolean>>, onZoom: (Int) -> Unit, film: String, color: Color, onFilm: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
+    Row(Modifier.entrance(1, 80).fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.raised(26.dp).clip(RoundedCornerShape(26.dp)).chrome().bevel(26.dp).padding(4.dp)) {
             zooms.forEachIndexed { i, (text, on) ->
-                Box(Modifier.size(44.dp).clip(CircleShape)
-                    .background(Brush.radialGradient(if (on) listOf(Color(0xFF55514B), Color(0xFF0E0D0C)) else listOf(Color.Transparent, Color.Transparent)))
-                    .tap { onZoom(i) }, contentAlignment = Alignment.Center) { Engraved(text, 12, if (on) Cream else Ink) }
+                val ink by animateColorAsState(if (on) Cream else Ink, tween(220), label = "ink")
+                val dark by animateFloatAsState(if (on) 1f else 0f, tween(220), label = "dark")
+                Box(Modifier.pop(on).size(44.dp).clip(CircleShape)
+                    .background(Brush.radialGradient(listOf(Color(0xFF55514B).copy(alpha = dark), Color(0xFF0E0D0C).copy(alpha = dark))))
+                    .tap { onZoom(i) }, contentAlignment = Alignment.Center) { Engraved(text, 12, ink) }
             }
         }
-        Row(Modifier.tap(true, onFilm), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.pop(film).tap(true, onFilm), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(10.dp, 30.dp).raised(2.dp, 3.dp).background(Brush.verticalGradient(steel)))
             Column(Modifier.width(110.dp).raised(10.dp, 4.dp, Color(0xFF7A560F)).clip(RoundedCornerShape(10.dp)).background(color)
                 .background(Brush.horizontalGradient(0f to Color.Black.copy(alpha = 0.35f), 0.25f to Color.White.copy(alpha = 0.3f),
@@ -300,11 +331,17 @@ fun Modifier.viewfinder() = this
 /** Small raised key for the secondary functions. */
 @Composable
 fun RetroKey(label: String, on: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
-    val drop by animateDpAsState(if (on) 3.dp else 0.dp, label = "key")
+    val touch = remember { MutableInteractionSource() }
+    val held by touch.collectIsPressedAsState()
+    val drop by animateDpAsState(if (on || held) 3.dp else 0.dp, label = "key")
+    val view = LocalView.current
     Box(Modifier.padding(top = drop, bottom = 6.dp - drop).raised(8.dp, 4.dp - drop, Color(0xFF8A8069))
         .clip(RoundedCornerShape(8.dp))
         .background(Brush.verticalGradient(if (on) listOf(Color(0xFFCFC6AE), Cream) else listOf(Cream, Color(0xFFC4BBA3))))
-        .bevel(8.dp).alpha(if (enabled) 1f else 0.4f).tap(enabled, onClick).padding(horizontal = 12.dp, vertical = 8.dp)) {
+        .bevel(8.dp).alpha(if (enabled) 1f else 0.4f).clickable(touch, indication = null, enabled = enabled) {
+            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            onClick()
+        }.padding(horizontal = 12.dp, vertical = 8.dp)) {
         Engraved(label.uppercase(), 11, if (on) Red else Ink)
     }
 }
@@ -318,11 +355,13 @@ fun RetroShutterRow(
     val pressed by touch.collectIsPressedAsState()
     val travel by animateFloatAsState(if (pressed || busy) 0.86f else 1f, label = "shutter")
     val view = LocalView.current
+    var turns by remember { mutableStateOf(0) }
+    val spin by animateFloatAsState(turns * -360f, tween(500), label = "switch")
     val wind = remember { Animatable(0f) }
     LaunchedEffect(busy) { if (!busy) { wind.animateTo(55f, tween(220)); wind.animateTo(0f, tween(350)) } }
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.entrance(1, 160).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
         // last photo as a print tucked into a holder
-        Box(Modifier.size(58.dp).rotate(-4f).raised(1.dp, 4.dp, Color(0xFFA89F8A)).background(Cream).padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 11.dp)
+        Box(Modifier.pop(thumbnail ?: Unit).size(58.dp).rotate(-4f).raised(1.dp, 4.dp, Color(0xFFA89F8A)).background(Cream).padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 11.dp)
             .background(Ink).tap(true, onGallery)) {
             thumbnail?.let { Image(it, "Last photo", Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop) }
         }
@@ -355,9 +394,9 @@ fun RetroShutterRow(
                     head - Offset(3.dp.toPx(), 3.dp.toPx()), 10.dp.toPx()), 8.dp.toPx(), head)
             }
         }
-        Box(Modifier.size(58.dp).clip(CircleShape).tap(true, onSwitch), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(58.dp).clip(CircleShape).tap(true) { turns++; onSwitch() }, contentAlignment = Alignment.Center) {
             Canvas(Modifier.fillMaxSize()) { metalDisc(size.minDimension / 2) }
-            Text("⟲", color = Ink, fontSize = 22.sp)
+            Text("⟲", color = Ink, fontSize = 22.sp, modifier = Modifier.rotate(spin))
         }
     }
 }
