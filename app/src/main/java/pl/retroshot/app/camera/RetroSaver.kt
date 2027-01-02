@@ -32,7 +32,7 @@ fun saveStyled(context: Context, source: Uri, look: Look, strength: Float, stamp
     val retro = if (look == Look.RETRO) strength else 0f
     val resolver = context.contentResolver
     // The retro look is computed pixel by pixel, so it gets a smaller image.
-    val limit = if (retro > 0f) 2000 else 4096
+    val limit = if (retro > 0f) 2000 else if (look == Look.DISPOSABLE) 2400 else 4096
     // ImageDecoder applies the EXIF rotation. The long side is capped to save memory.
     fun decode(uri: Uri) = ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
@@ -66,6 +66,7 @@ fun saveStyled(context: Context, source: Uri, look: Look, strength: Float, stamp
             bitmap.recycle()
         }
     decorate(styled, if (look == Look.CUSTOM) strength else 0f, tune)
+    if (look == Look.DISPOSABLE) disposable(styled, strength)
     drawFrame(styled, frame)
     if (frame == Frame.POLAROID && tune.caption.isNotBlank()) drawCaption(context, styled, tune.caption, stamp)
     if (stamp) drawDate(styled)
@@ -224,4 +225,39 @@ private fun drawCaption(context: Context, bitmap: Bitmap, caption: String, dated
     val length = paint.measureText(caption)
     if (length > room) paint.textSize *= room / length
     Canvas(bitmap).drawText(caption, short * .08f, bitmap.height - short * .065f, paint)
+}
+
+/** Single-use camera: plastic lens, hard flash in the middle, dark background and corners, ISO 400 grain. */
+private fun disposable(bitmap: Bitmap, strength: Float) {
+    val canvas = Canvas(bitmap)
+    val w = bitmap.width.toFloat()
+    val h = bitmap.height.toFloat()
+    val all = Rect(0, 0, bitmap.width, bitmap.height)
+    // soft plastic lens
+    val small = Bitmap.createScaledBitmap(bitmap, bitmap.width / 2, bitmap.height / 2, true)
+    canvas.drawBitmap(small, null, all, Paint(Paint.FILTER_BITMAP_FLAG).apply { alpha = (170 * strength).toInt() })
+    small.recycle()
+    fun radial(y: Float, radius: Float, inner: Int, outer: Int, stop: Float, mode: PorterDuff.Mode) {
+        canvas.drawRect(0f, 0f, w, h, Paint(Paint.DITHER_FLAG).apply {
+            shader = RadialGradient(w / 2, y, radius, intArrayOf(inner, inner, outer), floatArrayOf(0f, stop, 1f), Shader.TileMode.CLAMP)
+            xfermode = PorterDuffXfermode(mode)
+        })
+    }
+    val long = maxOf(w, h)
+    // flash burns the middle and does not reach far
+    radial(h * .45f, long * .45f, Color.argb((75 * strength).toInt(), 255, 244, 225), Color.argb(0, 255, 244, 225), .1f, PorterDuff.Mode.SCREEN)
+    radial(h * .45f, long * .68f, Color.argb(0, 8, 14, 16), Color.argb((200 * strength).toInt(), 8, 14, 16), .4f, PorterDuff.Mode.SRC_OVER)
+    val noise = IntArray(256 * 256) { Random.nextInt(256).let { v -> Color.rgb(v, v, v) } }
+    val tile = Bitmap.createBitmap(noise, 256, 256, Bitmap.Config.ARGB_8888)
+    canvas.drawRect(0f, 0f, w, h, Paint().apply {
+        shader = BitmapShader(tile, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+        alpha = (75 * strength).toInt()
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.OVERLAY)
+    })
+    // now and then light gets into the cardboard box
+    if (Random.nextInt(4) == 0) canvas.drawRect(0f, 0f, w, h, Paint().apply {
+        shader = RadialGradient(if (Random.nextBoolean()) 0f else w, Random.nextFloat() * h, minOf(w, h) * .6f,
+            Color.argb((170 * strength).toInt(), 255, 90, 20), Color.argb(0, 255, 90, 20), Shader.TileMode.CLAMP)
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.SCREEN)
+    })
 }

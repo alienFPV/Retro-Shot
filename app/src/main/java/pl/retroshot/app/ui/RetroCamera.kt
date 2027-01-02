@@ -70,6 +70,9 @@ fun bodyFor(look: Look): Body? = when (look) {
     Look.FADE -> Body("INSTANT", Color(0xFF3F4A48),
         listOf(Color(0xFFFFFCF3), Color(0xFFDDD6C5), Color(0xFFF6F1E4), Color(0xFFB4AC99), Color(0xFFE9E3D3)), Color(0xFF7FB7B0), corner = 30,
         button = Color(0xFFE0533D), bezel = Color(0xFFE9E3D3))
+    Look.DISPOSABLE -> Body("ONE-USE · 27", Color(0xFF12656B),
+        listOf(Color(0xFFF7F0DC), Color(0xFFE6DCBD), Color(0xFFF1E9CF), Color(0xFFC9BE9C), Color(0xFFE9DFC1)), Color(0xFFF2A33A), corner = 6,
+        button = Color(0xFF3B3B3B), bezel = Color(0xFF2B2B2B))
     else -> null
 }
 
@@ -102,6 +105,12 @@ fun Modifier.leather() = drawBehind {
             drawLine(Color.Black.copy(alpha = 0.1f + random.nextFloat() * 0.25f), Offset(x, 0f),
                 Offset(x + random.nextFloat() * 30f - 15f, size.height), 1f + random.nextFloat() * 5f)
             x += 6f + random.nextFloat() * 16f
+        }
+    } else if (body.name.startsWith("ONE-USE")) {
+        // printed cardboard sleeve
+        rotate(-28f) {
+            drawRect(Color(0xFFF2A33A), Offset(-size.width, size.height * 0.72f), Size(size.width * 3, 26.dp.toPx()))
+            drawRect(Color(0xFFF7F0DC), Offset(-size.width, size.height * 0.72f + 32.dp.toPx()), Size(size.width * 3, 8.dp.toPx()))
         }
     } else drawRect(leatherBrush)
 }
@@ -239,10 +248,10 @@ fun RetroTop(shots: Int, menu: Boolean, onMenu: () -> Unit) {
             Engraved("RetroShot", 18)
             Engraved(currentBody.name, 8)
         }
-        Box(Modifier.border(1.dp, Ink, RoundedCornerShape(3.dp)).padding(horizontal = 7.dp)) { Engraved("8.7", 9, Red) }
+        Box(Modifier.border(1.dp, Ink, RoundedCornerShape(3.dp)).padding(horizontal = 7.dp)) { Engraved("8.8", 9, Red) }
         Box(Modifier.clip(RoundedCornerShape(5.dp)).background(Cream).border(2.dp, Ink, RoundedCornerShape(5.dp))
             .padding(horizontal = 10.dp)) {
-            Box(Modifier.offset(y = drum.value.dp)) { Engraved("%02d".format(shots % 37), 16) }
+            Box(Modifier.offset(y = drum.value.dp)) { Engraved("%02d".format(if (currentBody.name.startsWith("ONE-USE")) 27 - shots % 27 else shots % 37), 16) }
         }
         RetroKey("Menu", menu, true, onMenu)
     }
@@ -302,6 +311,17 @@ private fun TopDeck() {
                 }
                 glass(w * 0.56f, h * 0.36f, w * 0.12f, h * 0.44f)
                 knob(w * 0.8f, w * 0.14f)
+            }
+            "ONE-USE · 27" -> {
+                // flash window, plastic finder, flash button and the thumb wheel
+                val plastic = Brush.verticalGradient(listOf(Color(0xFF4A4A4A), Color(0xFF0E0E0E)))
+                block(w * 0.02f, h * 0.05f, w * 0.3f, 5f, plastic)
+                glass(w * 0.06f, h * 0.26f, w * 0.22f, h * 0.48f)
+                block(w * 0.4f, h * 0.22f, w * 0.18f, 4f, plastic)
+                glass(w * 0.43f, h * 0.44f, w * 0.12f, h * 0.38f)
+                drawCircle(Color(0xFFF2A33A), h * 0.2f, Offset(w * 0.69f, h * 0.68f))
+                drawCircle(Ink, h * 0.2f, Offset(w * 0.69f, h * 0.68f), style = Stroke(3f))
+                knob(w * 0.79f, w * 0.2f)
             }
             "BOX CAMERA" -> {
                 // leather carrying handle and two small finders

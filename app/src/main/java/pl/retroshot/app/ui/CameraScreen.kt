@@ -210,6 +210,13 @@ private fun CameraScreen(activity: ComponentActivity) {
 
     var menu by remember { mutableStateOf(false) }
     var backOf by remember { mutableStateOf<Uri?>(null) }
+    // a single-use camera shoots with flash; the earlier setting comes back with another look
+    DisposableEffect(look == Look.DISPOSABLE) {
+        val before = flash
+        val single = look == Look.DISPOSABLE
+        if (single) flash = ImageCapture.FLASH_MODE_ON
+        onDispose { if (single) flash = before }
+    }
     var pins by remember { mutableIntStateOf(0) }
     var print by remember { mutableStateOf(false) }
     val click = remember { android.media.MediaActionSound() }
@@ -490,6 +497,10 @@ private fun CameraScreen(activity: ComponentActivity) {
                         CornerRadius(size.minDimension * frame.radius)))
                 }
                 drawPath(path, Color(frame.color))
+            }
+            if (look == Look.DISPOSABLE) Canvas(Modifier.fillMaxSize()) {
+                drawRect(Brush.radialGradient(0.5f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.75f * strength),
+                    center = center, radius = size.height * 0.62f))
             }
             if (look == Look.CUSTOM && tune.vignette > 0f) Box(Modifier.fillMaxSize().background(
                 androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color.Transparent, Color.Black.copy(alpha = tune.vignette * strength * 0.8f)))))
