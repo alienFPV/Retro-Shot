@@ -418,52 +418,61 @@ private fun CameraScreen(activity: ComponentActivity) {
         )
     }
 
-    val keys: @Composable () -> Unit = {
+    // section 0 is everything, for the simple screen without a camera body
+    val keys: @Composable (Int) -> Unit = { section ->
         val key: @Composable (String, Boolean, Boolean, () -> Unit) -> Unit = { label, on, enabled, action ->
             if (retro) RetroKey(label, on, enabled, action) else Chip(label, on, enabled, action)
         }
+        if (section == 0 || section == 1) {
         key("＋ Importuj", false, !busy) {
             picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }
-        key(frame.label, frame != Frame.NONE, true) { frame = Frame.entries[(frame.ordinal + 1) % Frame.entries.size] }
-        key(if (!twice) "Podwójna" else if (first == null) "Podwójna 1/2" else "Podwójna 2/2", twice, true) {
-            twice = !twice
-            first = null
-        }
-        key("Dostrój", tune.leaks > 0f || tune.caption.isNotBlank(), true) { tuning = true }
-        key("Fotobudka", booth, true) {
-            booth = !booth
-            twice = false
-            first = null
-        }
-        if (retro) {
-            key("Odbitka", polaroid, true) {
-                polaroid = !polaroid
-                prefs.edit().putBoolean("polaroid", polaroid).apply()
-            }
-            key("Dźwięki", soundsOn, true) {
-                soundsOn = !soundsOn
-                prefs.edit().putBoolean("sounds", soundsOn).apply()
-            }
-        }
-        key("Oszczędzaj", saving, true) {
-            saving = !saving
-            prefs.edit().putBoolean("saving", saving).apply()
-        }
-        key("Pismo: ${HANDS[hand].first}", false, true) {
-            hand = (hand + 1) % HANDS.size
-            prefs.edit().putInt("hand", hand).apply()
-        }
-        key("Zniszczone", worn, true) {
-            worn = !worn
-            prefs.edit().putBoolean("worn", worn).apply()
-        }
-        key("Samouczek", false, true) { tutorial = true; menu = false }
         key("Udostępnij", false, lastPhoto != null) {
             val send = Intent(Intent.ACTION_SEND).setType("image/jpeg").putExtra(Intent.EXTRA_STREAM, lastPhoto)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             send.clipData = android.content.ClipData.newRawUri("", lastPhoto)
             activity.startActivity(Intent.createChooser(send, "Udostępnij zdjęcie"))
+        }
+        key(if (!twice) "Podwójna" else if (first == null) "Podwójna 1/2" else "Podwójna 2/2", twice, true) {
+            twice = !twice
+            first = null
+        }
+        key("Fotobudka", booth, true) {
+            booth = !booth
+            twice = false
+            first = null
+        }
+        }
+        if (section == 0 || section == 2) {
+        key("Dostrój", tune.leaks > 0f || tune.caption.isNotBlank(), true) { tuning = true }
+        key("Ramka: ${listOf("zaokrąglona", "polaroid", "brak")[frame.ordinal]}", frame != Frame.NONE, true) { frame = Frame.entries[(frame.ordinal + 1) % Frame.entries.size] }
+        if (retro) {
+            key(if (polaroid) "Wywoływanie: tak" else "Wywoływanie: nie", polaroid, true) {
+                polaroid = !polaroid
+                prefs.edit().putBoolean("polaroid", polaroid).apply()
+            }
+        }
+        key("Pismo: ${HANDS[hand].first}", false, true) {
+            hand = (hand + 1) % HANDS.size
+            prefs.edit().putInt("hand", hand).apply()
+        }
+        key(if (worn) "Zniszczone: tak" else "Zniszczone: nie", worn, true) {
+            worn = !worn
+            prefs.edit().putBoolean("worn", worn).apply()
+        }
+        }
+        if (section == 0 || section == 3) {
+        if (retro) {
+            key(if (soundsOn) "Dźwięki: tak" else "Dźwięki: nie", soundsOn, true) {
+                soundsOn = !soundsOn
+                prefs.edit().putBoolean("sounds", soundsOn).apply()
+            }
+        }
+        key(if (saving) "Oszczędzanie: tak" else "Oszczędzanie: nie", saving, true) {
+            saving = !saving
+            prefs.edit().putBoolean("saving", saving).apply()
+        }
+        key("Samouczek", false, true) { tutorial = true; menu = false }
         }
     }
     Box(Modifier.fillMaxSize()) {
@@ -584,7 +593,7 @@ private fun CameraScreen(activity: ComponentActivity) {
         if (!retro) Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) { keys() }
+        ) { keys(0) }
         if (showLooks) LookStrip(look, tune) {
             look = it
             showLooks = false
@@ -640,7 +649,7 @@ private fun CameraScreen(activity: ComponentActivity) {
             if (!smart) RetroScale(String.format(Locale.US, "NAŚWIETLENIE %+.1f", manualEv), manualEv, -2f..2f) {
                 manualEv = it; setExposure(it)
             }
-        }) { keys() }
+        }) { keys(it) }
     val fresh = thumbnail
     if (retro && print && !busy && fresh != null) DevelopingPrint(fresh, Modifier.align(Alignment.Center),
         pinned = pins >= 0 && lastPhoto?.let { isPinned(activity, it) } == true,

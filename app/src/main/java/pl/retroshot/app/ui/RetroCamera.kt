@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -251,7 +252,7 @@ fun RetroTop(shots: Int, menu: Boolean, onMenu: () -> Unit) {
             Engraved("RetroShot", 18)
             Engraved(currentBody.name, 8)
         }
-        Box(Modifier.border(1.dp, Ink, RoundedCornerShape(3.dp)).padding(horizontal = 7.dp)) { Engraved("9.2", 9, Red) }
+        Box(Modifier.border(1.dp, Ink, RoundedCornerShape(3.dp)).padding(horizontal = 7.dp)) { Engraved("9.3", 9, Red) }
         Box(Modifier.clip(RoundedCornerShape(5.dp)).background(Cream).border(2.dp, Ink, RoundedCornerShape(5.dp))
             .padding(horizontal = 10.dp)) {
             Box(Modifier.offset(y = drum.value.dp)) { Engraved("%02d".format(if (currentBody.name.startsWith("ONE-USE")) 27 - shots % 27 else shots % 37), 16) }
@@ -406,13 +407,20 @@ fun RetroLensRow(zooms: List<Pair<String, Boolean>>, onZoom: (Int) -> Unit, film
 fun RetroDrawer(
     flash: Int, flashEnabled: Boolean, timer: Int, grid: Int, auto: Boolean,
     onFlash: () -> Unit, onTimer: () -> Unit, onGrid: () -> Unit, onAuto: () -> Unit,
-    onClose: () -> Unit, modifier: Modifier, scales: @Composable () -> Unit, keys: @Composable () -> Unit,
+    onClose: () -> Unit, modifier: Modifier, scales: @Composable () -> Unit, keys: @Composable (Int) -> Unit,
 ) {
     val slide = remember { Animatable(1f) }
     LaunchedEffect(Unit) { slide.animateTo(0f, tween(160)) }
     Column(modifier.graphicsLayer { translationY = size.height * slide.value }.fillMaxWidth().clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)).leather()
         .pointerInput(Unit) { detectTapGestures { } }.navigationBarsPadding().padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        var tab by rememberSaveable { mutableIntStateOf(0) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            listOf("Aparat", "Zdjęcie", "Wygląd", "Więcej").forEachIndexed { i, name -> RetroKey(name, tab == i, true) { tab = i } }
+        }
+        // the same height on every tab, so the menu does not jump
+        Column(Modifier.fillMaxWidth().heightIn(min = 210.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (tab == 0) {
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).chrome().padding(8.dp),
             horizontalArrangement = Arrangement.SpaceBetween) {
             Dial("LAMPA", when (flash) { 0 -> "A"; 1 -> "ON"; else -> "NIE" }, flash, flashEnabled, onFlash)
@@ -421,7 +429,9 @@ fun RetroDrawer(
             Dial("NAŚW.", if (auto) "A" else "M", if (auto) 0 else 1, true, onAuto)
         }
         scales()
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { keys() }
+            } else FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) { keys(tab) }
+        }
         RetroKey("Zamknij", false, true, onClose)
     }
 }
