@@ -4,7 +4,6 @@ import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.ColorMatrixColorFilter
 import android.graphics.Typeface
 import android.graphics.Paint
 import android.graphics.Path
@@ -17,28 +16,26 @@ import android.graphics.Rect
 import pl.retroshot.app.film.Frame
 import pl.retroshot.app.film.Look
 import pl.retroshot.app.film.Tune
-import android.graphics.BitmapShader
-import android.graphics.Color
-import android.graphics.RadialGradient
-import android.graphics.Shader
 import kotlin.random.Random
-import pl.retroshot.app.film.Retro
+import pl.retroshot.app.film.Film
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /** Saves a framed copy of [source] next to the original, with the chosen look and date. Call off the main thread. */
-fun saveStyled(context: Context, source: Uri, look: Look, strength: Float, stamp: Boolean, frame: Frame, second: Uri?, tune: Tune): Uri {
-    val retro = if (look == Look.RETRO) strength else 0f
+fun saveStyled(context: Context, source: Uri, look: Look, strength: Float, stamp: Boolean, frame: Frame, second: Uri?, tune: Tune, seed: Int = Random.nextInt()): Uri {
     val resolver = context.contentResolver
-    // The retro look is computed pixel by pixel, so it gets a smaller image.
-    val limit = if (retro > 0f) 2000 else if (look == Look.DISPOSABLE) 2400 else 4096
+    val limit = maxPixels(context, if (second != null) 3 else 2)
     // ImageDecoder applies the EXIF rotation. The long side is capped to save memory.
     fun decode(uri: Uri) = ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         decoder.isMutableRequired = true
-        val long = maxOf(info.size.width, info.size.height)
-        if (long > limit) decoder.setTargetSize(info.size.width * limit / long, info.size.height * limit / long)
+        // Full resolution, unless the device cannot hold it.
+        val pixels = info.size.width.toLong() * info.size.height
+        if (pixels > limit) {
+            val scale = kotlin.math.sqrt(limit.toDouble() / pixels)
+            decoder.setTargetSize((info.size.width * scale).toInt(), (info.size.height * scale).toInt())
+        }
     }
     val bitmap = decode(source)
     if (second != null) {
@@ -53,20 +50,8 @@ fun saveStyled(context: Context, source: Uri, look: Look, strength: Float, stamp
             Paint(Paint.FILTER_BITMAP_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SCREEN); alpha = 210 })
         other.recycle()
     }
-    if (retro > 0f) {
-        val w = bitmap.width
-        val h = bitmap.height
-        val pixels = IntArray(w * h)
-        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
-        bitmap.setPixels(Retro(w, h).apply(pixels, retro), 0, w, 0, 0, w, h)
-    }
-    val styled = if (look == Look.NONE || look == Look.RETRO) bitmap else
-        Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888).also {
-            Canvas(it).drawBitmap(bitmap, 0f, 0f, Paint().apply { colorFilter = ColorMatrixColorFilter(look.matrix(strength, tune)) })
-            bitmap.recycle()
-        }
-    decorate(styled, if (look == Look.CUSTOM) strength else 0f, tune)
-    if (look == Look.DISPOSABLE) disposable(styled, strength)
+    val styled = bitmap
+    develop(styled, Film(look, strength, tune, seed))
     drawFrame(styled, frame)
     if (frame == Frame.POLAROID && tune.caption.isNotBlank()) drawCaption(context, styled, tune.caption, stamp)
     if (stamp) drawDate(styled)
@@ -121,17 +106,27 @@ fun recaption(context: Context, uri: Uri, name: String, caption: String) {
 }
 
 /** Photo booth strip: square crops one under another on white paper, with the date below. */
-fun saveStrip(context: Context, shots: List<Uri>, look: Look, strength: Float, tune: Tune): Uri {
-    val tile = 1000
-    val edge = 60
-    val gap = 30
-    val strip = Bitmap.createBitmap(tile + 2 * edge, edge + shots.size * (tile + gap) + 170, Bitmap.Config.ARGB_8888)
+fun saveStrip(context: Context, shots: List<Uri>, look: Look, strength: Float, tune: Tune, seed: Int = Random.nextInt()): Uri {
+    // Frames keep the camera's resolution; they get smaller only if the strip would not fit in memory.
+    val native = shots.minOf { uri ->
+        var short = 0
+        ImageDecoder.decodeDrawable(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
+            short = minOf(info.size.width, info.size.height)
+            decoder.setTargetSize(1, 1)
+        }
+        short
+    }
+    val tile = minOf(native, kotlin.math.sqrt(maxPixels(context, 2) / (shots.size * 1.15)).toInt())
+    val edge = tile * 60 / 1000
+    val gap = tile * 30 / 1000
+    val strip = Bitmap.createBitmap(tile + 2 * edge, edge + shots.size * (tile + gap) + tile * 170 / 1000, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(strip)
     canvas.drawColor(0xFFF4EFE4.toInt())
-    val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = ColorMatrixColorFilter(look.matrix(strength, tune)) }
+    val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     shots.forEachIndexed { index, uri ->
         val photo = ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            decoder.isMutableRequired = true
             val short = minOf(info.size.width, info.size.height)
             if (short > tile) decoder.setTargetSize(info.size.width * tile / short, info.size.height * tile / short)
         }
@@ -139,8 +134,12 @@ fun saveStrip(context: Context, shots: List<Uri>, look: Look, strength: Float, t
         val x = (photo.width - side) / 2
         val y = (photo.height - side) / 2
         val top = edge + index * (tile + gap)
-        canvas.drawBitmap(photo, Rect(x, y, x + side, y + side), Rect(edge, top, edge + tile, top + tile), paint)
+        val square = Bitmap.createBitmap(tile, tile, Bitmap.Config.ARGB_8888)
+        Canvas(square).drawBitmap(photo, Rect(x, y, x + side, y + side), Rect(0, 0, tile, tile), paint)
         photo.recycle()
+        develop(square, Film(look, strength, tune, seed + index))
+        canvas.drawBitmap(square, edge.toFloat(), top.toFloat(), null)
+        square.recycle()
     }
     drawDate(strip)
     return store(context, strip, "booth")
@@ -174,43 +173,18 @@ private fun drawDate(bitmap: Bitmap, time: Long = System.currentTimeMillis()) {
     Canvas(bitmap).drawText(text, bitmap.width - short * 0.09f, bitmap.height - short * 0.08f, paint)
 }
 
-/** Vignette and grain of the custom look, then random light leaks and scratches. */
-private fun decorate(bitmap: Bitmap, custom: Float, tune: Tune) {
-    val canvas = Canvas(bitmap)
-    val w = bitmap.width.toFloat()
-    val h = bitmap.height.toFloat()
-    fun glow(x: Float, y: Float, radius: Float, inner: Int, outer: Int, stop: Float, mode: PorterDuff.Mode) {
-        canvas.drawRect(0f, 0f, w, h, Paint().apply {
-            shader = RadialGradient(x, y, radius, intArrayOf(inner, inner, outer), floatArrayOf(0f, stop, 1f), Shader.TileMode.CLAMP)
-            xfermode = PorterDuffXfermode(mode)
-        })
-    }
-    val dark = (tune.vignette * custom * 220).toInt()
-    if (dark > 0) glow(w / 2, h / 2, maxOf(w, h) * .72f, 0, Color.argb(dark, 0, 0, 0), .45f, PorterDuff.Mode.SRC_OVER)
-    val grain = (tune.grain * custom * 90).toInt()
-    if (grain > 0) {
-        val noise = IntArray(256 * 256) { Random.nextInt(256).let { v -> Color.rgb(v, v, v) } }
-        val tile = Bitmap.createBitmap(noise, 256, 256, Bitmap.Config.ARGB_8888)
-        canvas.drawRect(0f, 0f, w, h, Paint().apply {
-            shader = BitmapShader(tile, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
-            alpha = grain
-        })
-    }
-    if (tune.leaks <= 0f) return
-    repeat(Random.nextInt(1, 4)) {
-        val color = intArrayOf(0xFF5A1E, 0xFF2A2A, 0xFFB000).random()
-        glow(if (Random.nextBoolean()) 0f else w, Random.nextFloat() * h, minOf(w, h) * (.4f + Random.nextFloat() * .5f),
-            color or ((tune.leaks * 210).toInt() shl 24), color, 0f, PorterDuff.Mode.SCREEN)
-    }
-    val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb((tune.leaks * 150).toInt(), 255, 255, 255) }
-    repeat((tune.leaks * 8).toInt() + 1) {
-        val x = Random.nextFloat() * w
-        line.strokeWidth = minOf(w, h) * (.0006f + Random.nextFloat() * .0012f)
-        canvas.drawLine(x, Random.nextFloat() * h * .5f, x + (Random.nextFloat() - .5f) * w * .03f, h * (.5f + Random.nextFloat() * .5f), line)
-    }
-    repeat((tune.leaks * 60).toInt()) {
-        canvas.drawCircle(Random.nextFloat() * w, Random.nextFloat() * h, minOf(w, h) * Random.nextFloat() * .0025f, line)
-    }
+/** How many pixels fit comfortably in memory when [copies] such bitmaps exist at once. */
+private fun maxPixels(context: Context, copies: Int): Long {
+    val memory = android.app.ActivityManager.MemoryInfo()
+    context.getSystemService(android.app.ActivityManager::class.java).getMemoryInfo(memory)
+    return ((memory.availMem - memory.threshold) / 2 / (4 * copies)).coerceAtLeast(3_000_000L)
+}
+
+private fun develop(bitmap: Bitmap, film: Film) {
+    val w = bitmap.width
+    film.render(w, bitmap.height,
+        { y, row -> bitmap.getPixels(row, 0, w, 0, y, w, 1) },
+        { y, row -> bitmap.setPixels(row, 0, w, 0, y, w, 1) })
 }
 
 /** Handwritten-style text in the bottom band of the Polaroid frame. */
@@ -227,37 +201,3 @@ private fun drawCaption(context: Context, bitmap: Bitmap, caption: String, dated
     Canvas(bitmap).drawText(caption, short * .08f, bitmap.height - short * .065f, paint)
 }
 
-/** Single-use camera: plastic lens, hard flash in the middle, dark background and corners, ISO 400 grain. */
-private fun disposable(bitmap: Bitmap, strength: Float) {
-    val canvas = Canvas(bitmap)
-    val w = bitmap.width.toFloat()
-    val h = bitmap.height.toFloat()
-    val all = Rect(0, 0, bitmap.width, bitmap.height)
-    // soft plastic lens
-    val small = Bitmap.createScaledBitmap(bitmap, bitmap.width / 2, bitmap.height / 2, true)
-    canvas.drawBitmap(small, null, all, Paint(Paint.FILTER_BITMAP_FLAG).apply { alpha = (170 * strength).toInt() })
-    small.recycle()
-    fun radial(y: Float, radius: Float, inner: Int, outer: Int, stop: Float, mode: PorterDuff.Mode) {
-        canvas.drawRect(0f, 0f, w, h, Paint(Paint.DITHER_FLAG).apply {
-            shader = RadialGradient(w / 2, y, radius, intArrayOf(inner, inner, outer), floatArrayOf(0f, stop, 1f), Shader.TileMode.CLAMP)
-            xfermode = PorterDuffXfermode(mode)
-        })
-    }
-    val long = maxOf(w, h)
-    // flash burns the middle and does not reach far
-    radial(h * .45f, long * .45f, Color.argb((75 * strength).toInt(), 255, 244, 225), Color.argb(0, 255, 244, 225), .1f, PorterDuff.Mode.SCREEN)
-    radial(h * .45f, long * .68f, Color.argb(0, 8, 14, 16), Color.argb((200 * strength).toInt(), 8, 14, 16), .4f, PorterDuff.Mode.SRC_OVER)
-    val noise = IntArray(256 * 256) { Random.nextInt(256).let { v -> Color.rgb(v, v, v) } }
-    val tile = Bitmap.createBitmap(noise, 256, 256, Bitmap.Config.ARGB_8888)
-    canvas.drawRect(0f, 0f, w, h, Paint().apply {
-        shader = BitmapShader(tile, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
-        alpha = (75 * strength).toInt()
-        xfermode = PorterDuffXfermode(PorterDuff.Mode.OVERLAY)
-    })
-    // now and then light gets into the cardboard box
-    if (Random.nextInt(4) == 0) canvas.drawRect(0f, 0f, w, h, Paint().apply {
-        shader = RadialGradient(if (Random.nextBoolean()) 0f else w, Random.nextFloat() * h, minOf(w, h) * .6f,
-            Color.argb((170 * strength).toInt(), 255, 90, 20), Color.argb(0, 255, 90, 20), Shader.TileMode.CLAMP)
-        xfermode = PorterDuffXfermode(PorterDuff.Mode.SCREEN)
-    })
-}

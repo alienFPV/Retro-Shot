@@ -67,6 +67,8 @@ import kotlinx.coroutines.withContext
 import pl.retroshot.app.camera.savePhoto
 import pl.retroshot.app.camera.saveStyled
 import pl.retroshot.app.camera.saveStrip
+import pl.retroshot.app.camera.applyPreview
+import pl.retroshot.app.film.Film
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 import pl.retroshot.app.film.Look
@@ -187,6 +189,9 @@ private fun CameraScreen(activity: ComponentActivity) {
         mutableStateOf(Tune(prefs.getString("name", null) ?: "My look", f("warmth"), f("contrast"), f("grain"),
             f("vignette"), f("leaks"), prefs.getString("caption", null) ?: ""))
     }
+    // the next shot's film: the viewfinder shows the same leaks that the photo will get
+    var seed by remember { mutableIntStateOf(kotlin.random.Random.nextInt()) }
+    val film = remember(look, strength, tune, seed) { Film(look, strength, tune, seed) }
     LaunchedEffect(tune) {
         prefs.edit().putString("name", tune.name).putFloat("warmth", tune.warmth).putFloat("contrast", tune.contrast)
             .putFloat("grain", tune.grain).putFloat("vignette", tune.vignette).putFloat("leaks", tune.leaks)
@@ -198,9 +203,11 @@ private fun CameraScreen(activity: ComponentActivity) {
         val amount = strength
         val dated = stamp || bodyFor(used) != null
         val framed = frame
+        val roll = seed
+        seed = kotlin.random.Random.nextInt()
         scope.launch {
             val copy = withContext(Dispatchers.Default) {
-                runCatching { saveStyled(activity.applicationContext, source, used, amount, dated, framed, second, tune) }.getOrNull()
+                runCatching { saveStyled(activity.applicationContext, source, used, amount, dated, framed, second, tune, roll) }.getOrNull()
             }
             lastPhoto = copy ?: source
             busy = false
@@ -270,8 +277,10 @@ private fun CameraScreen(activity: ComponentActivity) {
             } else if (total > 1) {
                 val used = look
                 val amount = strength
+                val roll = seed
+                seed = kotlin.random.Random.nextInt()
                 val strip = withContext(Dispatchers.Default) {
-                    runCatching { saveStrip(activity.applicationContext, shots, used, amount, tune) }.getOrNull()
+                    runCatching { saveStrip(activity.applicationContext, shots, used, amount, tune, roll) }.getOrNull()
                 }
                 lastPhoto = strip ?: shot
                 busy = false
@@ -476,17 +485,20 @@ private fun CameraScreen(activity: ComponentActivity) {
                 },
                 update = {
                     if (it.controller !== camera) it.controller = camera
-                    val paint = if (look == Look.NONE) null else android.graphics.Paint().apply {
-                        colorFilter = android.graphics.ColorMatrixColorFilter(look.matrix(strength, tune))
-                    }
-                    it.setLayerType(if (paint != null) android.view.View.LAYER_TYPE_HARDWARE else android.view.View.LAYER_TYPE_NONE, paint)
+                    applyPreview(it, film)
                 },
                 modifier = Modifier.fillMaxSize()
             )
-            if (look == Look.RETRO) Canvas(Modifier.fillMaxSize()) {
-                drawRect(Brush.radialGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.7f * strength),
-                    center = center, radius = size.height * 0.65f))
-                drawRect(Brush.horizontalGradient(0f to Color(0xFFFF5A1E).copy(alpha = 0.4f * strength), 0.3f to Color.Transparent))
+            Canvas(Modifier.fillMaxSize()) {
+                for (leak in film.leaks) {
+                    val tint = Color(0xFF000000 or leak.color.toLong())
+                    val spot = Offset(leak.x * size.width, leak.y * size.height)
+                    drawCircle(Brush.radialGradient(listOf(tint.copy(alpha = leak.alpha), Color.Transparent), spot, leak.radius * size.minDimension),
+                        leak.radius * size.minDimension, spot, blendMode = androidx.compose.ui.graphics.BlendMode.Screen)
+                }
+                val dark = (film.vignette * .55f + film.flash * .25f).coerceIn(0f, .75f)
+                if (dark > 0f) drawRect(Brush.radialGradient(0f to Color.Transparent, .6f to Color.Black.copy(alpha = dark * .25f),
+                    1f to Color.Black.copy(alpha = dark), center = center, radius = size.maxDimension * .62f))
             }
             if (frame != Frame.NONE) Canvas(Modifier.fillMaxSize()) {
                 val side = size.minDimension * frame.side
@@ -498,12 +510,6 @@ private fun CameraScreen(activity: ComponentActivity) {
                 }
                 drawPath(path, Color(frame.color))
             }
-            if (look == Look.DISPOSABLE) Canvas(Modifier.fillMaxSize()) {
-                drawRect(Brush.radialGradient(0.5f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.75f * strength),
-                    center = center, radius = size.height * 0.62f))
-            }
-            if (look == Look.CUSTOM && tune.vignette > 0f) Box(Modifier.fillMaxSize().background(
-                androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color.Transparent, Color.Black.copy(alpha = tune.vignette * strength * 0.8f)))))
             if (grid != 0) GridOverlay(grid, Modifier.fillMaxSize())
             if (countdown > 0) Text("$countdown", color = Color.White, fontSize = 120.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.align(Alignment.Center))
