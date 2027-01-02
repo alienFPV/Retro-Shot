@@ -239,7 +239,7 @@ fun RetroTop(shots: Int, menu: Boolean, onMenu: () -> Unit) {
             Engraved("RetroShot", 18)
             Engraved(currentBody.name, 8)
         }
-        Box(Modifier.border(1.dp, Ink, RoundedCornerShape(3.dp)).padding(horizontal = 7.dp)) { Engraved("8.4", 9, Red) }
+        Box(Modifier.border(1.dp, Ink, RoundedCornerShape(3.dp)).padding(horizontal = 7.dp)) { Engraved("8.5", 9, Red) }
         Box(Modifier.clip(RoundedCornerShape(5.dp)).background(Cream).border(2.dp, Ink, RoundedCornerShape(5.dp))
             .padding(horizontal = 10.dp)) {
             Box(Modifier.offset(y = drum.value.dp)) { Engraved("%02d".format(shots % 37), 16) }
@@ -405,7 +405,7 @@ fun RetroDrawer(
 
 /** The new print slides out and develops; shaking the phone speeds it up. */
 @Composable
-fun DevelopingPrint(image: ImageBitmap, modifier: Modifier, onDone: () -> Unit) {
+fun DevelopingPrint(image: ImageBitmap, modifier: Modifier, pinned: Boolean, onPin: () -> Unit, onBack: () -> Unit, onDone: () -> Unit) {
     var time by remember(image) { mutableFloatStateOf(0f) }
     var out by remember(image) { mutableFloatStateOf(0f) }
     var shaken by remember { mutableStateOf(0L) }
@@ -435,7 +435,7 @@ fun DevelopingPrint(image: ImageBitmap, modifier: Modifier, onDone: () -> Unit) 
             val fast = android.os.SystemClock.uptimeMillis() - shaken < 400
             time = (time + step / if (fast) 1500f else 7000f).coerceAtMost(1f)
         }
-        kotlinx.coroutines.delay(1500)
+        kotlinx.coroutines.delay(5000)
         done()
     }
     Column(modifier.offset(y = (500 * (1f - out)).dp).rotate(3f).shadow(12.dp)
@@ -446,6 +446,10 @@ fun DevelopingPrint(image: ImageBitmap, modifier: Modifier, onDone: () -> Unit) 
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop)
         }
         Box(Modifier.height(30.dp), contentAlignment = Alignment.Center) { Engraved(if (time < 1f) "SHAKE IT" else "", 10) }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            RetroKey(if (pinned) "Pinned" else "Pin", pinned, true, onPin)
+            RetroKey("Back", false, true, onBack)
+        }
     }
 }
 

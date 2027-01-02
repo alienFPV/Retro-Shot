@@ -110,6 +110,7 @@ private fun Line(shots: List<Shot>, onOpen: (Shot) -> Unit) {
                             contentAlignment = Alignment.Center) {
                             Box(Modifier.size(11.dp, 3.dp).background(Color(0xFF9A9A9A)))
                         }
+                        if (isPinned(context, shot.uri)) Text("📌", fontSize = 18.sp, modifier = Modifier.align(Alignment.TopEnd))
                     }
                 }
             }
@@ -126,6 +127,9 @@ fun Gallery(onDeleted: (Uri) -> Unit, onClose: () -> Unit) {
     var sure by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf<String?>(null) }
     var version by remember { mutableIntStateOf(0) }
+    var flipped by remember { mutableStateOf(false) }
+    var pins by remember { mutableIntStateOf(0) }
+    val hung = remember(list, pins) { list.sortedByDescending { isPinned(context, it.uri) } }
     BackHandler { if (open != null) open = null else onClose() }
     Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF3B2616), Color(0xFF120B06))))
         .pointerInput(Unit) {}.systemBarsPadding()) {
@@ -155,9 +159,14 @@ fun Gallery(onDeleted: (Uri) -> Unit, onClose: () -> Unit) {
             }
         }
         if (shown != null) {
-            Photo(shown.uri, 2048, version, ContentScale.Fit, Modifier.fillMaxWidth().weight(1f))
+            Photo(shown.uri, 2048, version, ContentScale.Fit, Modifier.fillMaxWidth().weight(1f).clickable { flipped = true })
+            Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                val pinned = pins >= 0 && isPinned(context, shown.uri)
+                Chip(if (pinned) "📌 Unpin" else "📌 Pin", pinned) { togglePin(context, shown.uri); pins++ }
+                Chip("↻ Back side", false) { flipped = true }
+            }
         } else LazyColumn(Modifier.fillMaxSize()) {
-            items(list.chunked(3)) { row -> Line(row) { open = it; sure = false } }
+            items(hung.chunked(3)) { row -> Line(row) { open = it; sure = false } }
         }
         val text = draft
         if (text != null && shown != null) AlertDialog(
@@ -180,4 +189,6 @@ fun Gallery(onDeleted: (Uri) -> Unit, onClose: () -> Unit) {
             dismissButton = { TextButton(onClick = { draft = null }) { Text("Cancel") } }
         )
     }
+    val face = open
+    if (flipped && face != null) PrintBack(face.uri) { flipped = false }
 }

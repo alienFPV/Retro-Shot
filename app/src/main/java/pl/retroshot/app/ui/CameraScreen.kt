@@ -196,7 +196,7 @@ private fun CameraScreen(activity: ComponentActivity) {
         busy = true
         val used = look
         val amount = strength
-        val dated = stamp || used == Look.RETRO
+        val dated = stamp || bodyFor(used) != null
         val framed = frame
         scope.launch {
             val copy = withContext(Dispatchers.Default) {
@@ -209,6 +209,8 @@ private fun CameraScreen(activity: ComponentActivity) {
     }
 
     var menu by remember { mutableStateOf(false) }
+    var backOf by remember { mutableStateOf<Uri?>(null) }
+    var pins by remember { mutableIntStateOf(0) }
     var print by remember { mutableStateOf(false) }
     val click = remember { android.media.MediaActionSound() }
     DisposableEffect(Unit) { onDispose { click.release() } }
@@ -233,7 +235,7 @@ private fun CameraScreen(activity: ComponentActivity) {
             busy = false
             return
         }
-        if (busy || gallery || tuning) return
+        if (busy || gallery || tuning || backOf != null) return
         val total = if (booth) 4 else 1
         countJob = scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
             val shots = mutableListOf<Uri>()
@@ -421,7 +423,6 @@ private fun CameraScreen(activity: ComponentActivity) {
                 soundsOn = !soundsOn
                 prefs.edit().putBoolean("sounds", soundsOn).apply()
             }
-            if (look != Look.RETRO) key("Date", stamp, true) { stamp = !stamp }
         }
         key("Share", false, lastPhoto != null) {
             val send = Intent(Intent.ACTION_SEND).setType("image/jpeg").putExtra(Intent.EXTRA_STREAM, lastPhoto)
@@ -605,8 +606,12 @@ private fun CameraScreen(activity: ComponentActivity) {
             }
         }) { keys() }
     val fresh = thumbnail
-    if (retro && print && !busy && fresh != null) DevelopingPrint(fresh, Modifier.align(Alignment.Center)) { print = false }
+    if (retro && print && !busy && fresh != null) DevelopingPrint(fresh, Modifier.align(Alignment.Center),
+        pinned = pins >= 0 && lastPhoto?.let { isPinned(activity, it) } == true,
+        onPin = { lastPhoto?.let { togglePin(activity, it); pins++ } },
+        onBack = { lastPhoto?.let { backOf = it; print = false } }) { print = false }
     if (gallery) Gallery(onDeleted = { if (it == lastPhoto) lastPhoto = null }, onClose = { gallery = false })
+    backOf?.let { PrintBack(it) { backOf = null } }
     if (tuning) TunePanel(tune,
         onLook = { tune = it; look = Look.CUSTOM },
         onChange = { tune = it },
